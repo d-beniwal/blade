@@ -10,6 +10,74 @@ from .physics import core as pcore
 _LOCK = threading.RLock()
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------- pin -> rotation-axis alignment (live)
+# The routine (procedures/pin_axis_align.py) runs in a background thread on the SHARED simulator session and takes the lock for ONE instrument call at a time (not for the whole run), so
+# the page keeps refreshing its live frame / controls while the pin rotates and gets corrected. Every step the routine reports lands in the job's event list that the page polls.
+def _locked_sim(session):
+    from .instrument.sim import SimInstrument
+
+    class LockedSim(SimInstrument):
+        pass
+
+    def wrap(name):
+        base = getattr(SimInstrument, name)
+
+        def f(self, *a, **k):
+            with _LOCK:
+                return base(self, *a, **k)
+        f.__name__ = name
+        return f
+    for n in ("ctl", "set", "frame", "snapshot", "wait", "ic_kHz", "mu_t"):
+        setattr(LockedSim, n, wrap(n))
+    return LockedSim.session(session)
+
+
+_JOB = {"id": 0, "running": False, "events": [], "result": None, "stop": False, "args": None, "started": None}
+_JOB_LOCK = threading.Lock()
+
+
+def pin_align_start(body, session=store.DEFAULT):
+    """Start the pin-to-rotation-axis alignment on the simulator in a background thread. body: camera, tol_um (2), apply (true), centre_axis (true: after a, b < tol park the pin out of view, measure the beam, put it back, move aerox so the axis is on the beam), pace_s (0.6: seconds to hold after every
+    motion so the live picture can be followed). One job at a time."""
+    import time
+    from .procedures import pin_axis_align as PA
+    with _JOB_LOCK:
+        if _JOB["running"]:
+            return {"started": False, "reason": "a pin alignment is already running", "id": _JOB["id"]}
+        with _LOCK:
+            store.require(session)
+        args = {"cam": body.get("camera") or "gh1", "tol_um": float(body.get("tol_um", 2.0)), "apply": bool(body.get("apply", True)), "centre_axis": bool(body.get("centre_axis", True)),
+                "pace_s": float(body.get("pace_s", 0.6))}
+        _JOB.update(id=_JOB["id"] + 1, running=True, events=[], result=None, stop=False, args=args, started=time.time())
+        jid = _JOB["id"]
+
+    def run():
+        try:
+            inst = _locked_sim(session)
+            res = PA.align_pin_axis(inst, progress=lambda e: _JOB["events"].append(e) if _JOB["id"] == jid else None, should_stop=lambda: _JOB["stop"] or _JOB["id"] != jid, **args)
+        except Exception as e:                              # e.g. no session; the page shows the reason
+            res = {"ok": False, "converged": False, "stopped": False, "reason": f"{type(e).__name__}: {e}", "passes": [], "summary": f"{type(e).__name__}: {e}"}
+        with _JOB_LOCK:
+            if _JOB["id"] == jid:
+                _JOB["result"], _JOB["running"] = res, False
+    threading.Thread(target=run, daemon=True, name="pin-align").start()
+    return {"started": True, "id": jid, "args": args}
+
+
+def pin_align_status(since=0):
+    """Poll: events after index `since` (start/move/measure/pass/done dicts), running flag, and the final result once done."""
+    with _JOB_LOCK:
+        ev = list(_JOB["events"])
+        return {"id": _JOB["id"], "running": _JOB["running"], "args": _JOB["args"], "n": len(ev), "events": ev[since:], "result": _JOB["result"], "stopping": bool(_JOB["stop"] and _JOB["running"])}
+
+
+def pin_align_stop():
+    with _JOB_LOCK:
+        if _JOB["running"]:
+            _JOB["stop"] = True
+        return {"stopping": bool(_JOB["running"])}
+
+
 def area_detectors(twin="1-ID"):
     """Area detectors the twin knows (beamline.json detector_iocs) that are NOT simulated tomo cameras: listed in the page's camera dropdown but not selectable - the simulator
     has no geometry, pixel size or beam model for them and none is guessed."""
@@ -68,6 +136,7 @@ def apply_set(body, session=store.DEFAULT):
 
 
 def reset(body, session=store.DEFAULT):
+    pin_align_stop()                                       # a running alignment must not keep driving a session that is being replaced
     with _LOCK:
         store.reset(int(body.get("seed", 0)), body.get("scenario", "startup"), session)
         return {"ok": True}

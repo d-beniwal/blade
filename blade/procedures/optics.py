@@ -1,7 +1,7 @@
 """Focus procedures: camera objective focus and lens tilt scans (interface: blade/instrument/base.py)."""
 import numpy as np
 from scipy.ndimage import gaussian_filter
-from ..analysis.frame import analyze_frame, fit_peak
+from ..analysis.beam import analyze_frame, fit_peak
 from ._util import accepts_world
 
 

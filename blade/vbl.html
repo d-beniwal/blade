@@ -73,7 +73,7 @@ svg.plot text{fill:var(--mute);font:10px var(--mono)}
   <div class="card"><h2>Camera</h2>
    <div class="row"><label class="mute">Camera <select id="cam"></select></label><label class="mute">Sample stage <select id="stage"></select></label><label class="mute">bin <select id="bin"><option>1</option><option selected>2</option><option>4</option></select></label>
     <label class="mute"><input type="checkbox" id="live" checked> live</label><label class="mute"><input type="checkbox" id="auto" checked> auto contrast</label>
-    <button id="snap">refresh</button><button id="ana" data-tip="Take a frame and report what an operator reads off it: beam present, footprint box, hotspot, 10-90 % edge widths, saturation.">analyse frame</button><button id="pinfit" data-tip="Live image analysis, no motor moves: finds the pin REGION in the camera frame (two long straight leaning edges + flat top) and measures its geometry inside that region; overlays the region, both flank lines (dashed orange = a flank that could not be measured), the virtual top corners, the pin axis and the lit window (dashed cyan). It re-analyses whenever the image is refreshed (turn on Live to follow the image continuously). Green = a trustworthy pin silhouette; orange = recognised but not reliable (clipped or unreliable edges). Click again to switch off.">▭ tomo-pin fit: off</button><span class="mono mute" id="camst"></span></div>
+    <button id="snap">refresh</button><button id="ana" data-tip="Take a frame and report what an operator reads off it: beam present, footprint box, hotspot, 10-90 % edge widths, saturation.">analyse frame</button><button id="pinfit" data-tip="Live image analysis, no motor moves: finds the pin REGION in the camera frame (two long straight leaning edges + flat top) and measures its geometry inside that region; overlays the region, both flank lines (dashed orange = a flank that could not be measured), the virtual top corners, the pin axis and the lit window (dashed cyan). It re-analyses whenever the image is refreshed (turn on Live to follow the image continuously). Green = a trustworthy pin silhouette; orange = recognised but not reliable (clipped or unreliable edges). Click again to switch off.">▭ tomo-pin fit: off</button><button id="pa_quick" class="pri" data-tip="Start the pin -> rotation-axis alignment on the SIMULATED stage right now and watch it here: the pin rotates in the live image, the red line is the measured pin axis, the green dashed line the field-of-view centre. Details, plot and log are in the panel below (Pin -&gt; rotation axis).">▶ align pin to axis</button><span class="mono mute" id="camst"></span></div>
    <div class="pinres" id="pinres"></div>
    <div class="row"><b class="mute">profile</b>
     <label class="mute" data-tip="Show the summed intensity of every column (top axis) and every row (right axis) of the whole image, each with an automatic Gaussian fit: the fit and its centre are drawn on the axes and on the image, and the centre is reported in pixels and as an offset from the frame centre. A slit-defined footprint is flat-topped, so check R²: the Gaussian centre is then the centre of the plateau, not a focused peak."><input type="checkbox" id="axon"> intensity axes</label>
@@ -81,6 +81,16 @@ svg.plot text{fill:var(--mute);font:10px var(--mono)}
     <button id="drawbtn" data-tip="Switch on, then drag on the image to draw a box. The profile of the box (mean over its rows or columns, switch with the button in the graph) and its fit appear in the graph below the image. Switch off to remove the box.">▭ draw box</button></div>
    <div class="axgrid" id="axgrid"><canvas class="ax" id="axtop" style="grid-column:1;grid-row:1"></canvas><div class="imgbox" id="imgbox" style="grid-column:1;grid-row:2"><img id="frame" alt="camera frame"><canvas id="ovc"></canvas><div class="ov" id="ov"></div></div><canvas class="ax" id="axright" style="grid-column:2;grid-row:2"></canvas></div>
    <div class="note" id="camnote"></div><div class="mono" id="axres" style="font-size:12px;margin:4px 0"></div><pre id="anaout" style="margin-top:4px;display:none"></pre></div>
+  <div class="card" id="pinalign"><h2>Pin → rotation axis <span class="mute">(simulator: moves omega, samE.x and samE.z)</span></h2>
+   <div class="row"><button id="pa_go" class="pri" data-tip="At omega = 0 (pin whole in view; no centring move) rotate to the most negative omega at which the whole pin is still in view and note how far the axis moved; the same on the positive side; apply the correction (samE.x cancels a, samE.z cancels b); repeat until -90 and +90 both need no correction.">▶ align pin to rotation axis</button><button id="pa_stop" disabled>■ stop</button>
+    <label class="mute">tolerance <input id="pa_tol" type="number" value="2" step="0.5" min="0.2" style="width:56px"> µm</label>
+    <label class="mute">speed <select id="pa_pace"><option value="0.6" selected>watch (0.6 s per motion)</option><option value="0">fast</option></select></label>
+    <label class="mute" data-tip="Once a and b are within tolerance the pin axis IS the rotation axis. The routine then moves the pin out of view sideways, measures the clean beam position, puts the pin back exactly, and moves samE.aerox (the base) until the axis is on the beam centre. Off: only proposed."><input type="checkbox" id="pa_base" checked> then put the axis on the beam (aerox)</label></div>
+   <div class="pinres" id="pa_status"><span class="mute">idle - the pin must be whole in view at omega = 0 (use find pin / centre pin first)</span></div>
+   <svg class="plot" id="pa_plot" viewBox="0 0 600 190" preserveAspectRatio="none" style="height:190px;margin-top:4px"></svg>
+   <div style="overflow-x:auto"><table class="sl" id="pa_tab"></table></div>
+   <div class="log" id="pa_log" style="max-height:150px;margin-top:4px"></div>
+   <div class="note">Plot: measured pin-axis column against omega. Each pass is one colour (the latest is the strongest, dashed = its fit x(ω) = c + a cos ω + b sin ω). The pin is on the rotation axis when the column no longer moves with omega: a and b are then below the tolerance with the whole ±90° reachable. a (along samE.x) and b (along samE.z) are the pin's offsets from the rotation axis; "correction" = the pin-axis displacement measured at an angle relative to omega = 0. The rotation axis column c is moved onto the field-of-view centre by the base (aerox) only if ticked. MCP: <span class="mono">vbl_align_pin_axis</span>.</div></div>
   <div class="card" id="profcard" style="display:none"><h2>Box profile <span class="mute" id="proftitle"></span></h2>
    <div class="row"><span class="mute">profile along</span><button id="pdh" class="on" data-tip="Mean over the rows of the box, plotted along x (position across the image). Use for vertical edges and features.">↔ horizontal</button><button id="pdv" data-tip="Mean over the columns of the box, plotted along y (position down the image). Use for horizontal edges and features.">↕ vertical</button>
     <label class="mute">fit <select id="pfit"><option value="auto" selected>auto (best of all, BIC)</option><option value="none">none</option><option value="gauss">Gaussian (peak)</option><option value="scurve">S-curve (edge)</option><option value="slit_pos">Slit window (bright aperture)</option><option value="slit_neg">Slit blocker (dark: pin, blade)</option><option value="slit_pos_flat">Slit window, flat top (LiveFitter)</option><option value="slit_neg_flat">Slit blocker, flat top (LiveFitter)</option></select></label>
@@ -254,6 +264,8 @@ const ACTS=[
  ['steering check','vbl_steering_check',()=>({camera:cam()}),'Measures the offset between the hotspot and the centre of the slit-defined footprint (px and mm) and the steering change in µrad that would remove it. Reports only, moves nothing: apply part of it to steer.xp / steer.yp and re-measure.'],
  ['align slit Eus','vbl_align_slit',()=>({slit:'slitEus',camera:cam()}),'Kohzu slit alignment as in the logs: closes the slit in steps (down to 0.1 mm) and at each size moves its centre so the slit image sits on the hotspot. Only the centre moves; the slit is reopened at the end.'],
  ['align slit Eds','vbl_align_slit',()=>({slit:'slitEds',camera:cam()}),'Same as above for the downstream E slit.'],
+ ['find pin','vbl_find_pin',()=>({camera:cam()}),'Simulator: search for the alignment pin when it is not in view (raise samE.y until something shadows the window, scan aero X, then lower samE.y until the tip is inside the window). Needs the beam on the camera. Use before the pin alignment if the pin is not whole in view at omega = 0.'],
+ ['centre pin','vbl_centre_pin',()=>({camera:cam()}),'Simulator: if the pin is recognised in the frame, move aero X and samE.y until its axis is on the lit window centre and the tip 20 % below the window top (a fine move for a pin that is already at least partly in view).'],
  ['focus camera','vbl_focus_camera',()=>({camera:cam()}),'Scans the camera objective focus motor and maximises the edge sharpness (mean gradient) of the beam footprint.'],
  ['describe view (edges)','vbl_describe_view',()=>({camera:cam()}),'Not a measurement: explains which aperture defines each side of the footprint, its edge blur in pixels and the beam size/position. A slit near the camera gives a crisp edge, a far-upstream one (WB) a blurry edge.'],
  ['full startup sequence','vbl_startup_sequence',()=>({}),'Runs the whole start-of-beamtime logbook sequence: gap, Th2, energy calibration, camera into the beam, steering, E-slit alignment. Takes a while and changes many controls.']];
@@ -292,7 +304,7 @@ function drawOverlay(){const w=cv.width,h=cv.height,g=cv.getContext('2d');g.clea
  if(BOX){const bx=Math.min(BOX.x0,BOX.x1)*w,by=Math.min(BOX.y0,BOX.y1)*h,bw=Math.abs(BOX.x1-BOX.x0)*w,bh=Math.abs(BOX.y1-BOX.y0)*h;g.lineWidth=2*d;g.strokeStyle='#32d4ff';g.setLineDash([6*d,4*d]);g.strokeRect(bx,by,bw,bh);g.setLineDash([])}
  const f=BOX&&PROF&&PROF.fit;if(f&&f.centre_frac){const cx=f.centre_frac[0]*w,cy=f.centre_frac[1]*h;g.strokeStyle='#34c759';g.lineWidth=2*d;g.beginPath();g.moveTo(cx-9*d,cy-9*d);g.lineTo(cx+9*d,cy+9*d);g.moveTo(cx-9*d,cy+9*d);g.lineTo(cx+9*d,cy-9*d);g.stroke()}
  if(f&&f.edges_frac){g.strokeStyle='#ff9f0a';g.lineWidth=2*d;for(const [ex,ey] of f.edges_frac){g.beginPath();g.arc(ex*w,ey*h,6*d,0,6.3);g.stroke()}}
- drawPin(g,w,h,d)}
+ drawPin(g,w,h,d);drawPinAlign(g,w,h,d)}
 function evFrac(e){const r=cv.getBoundingClientRect();return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))}}
 cv.addEventListener('pointerdown',e=>{if(!drawMode)return;const p=evFrac(e);BOX={x0:p.x,y0:p.y,x1:p.x,y1:p.y};drawing=true;PROJ=null;cv.setPointerCapture(e.pointerId);drawOverlay()});
 cv.addEventListener('pointermove',e=>{if(!drawing)return;const p=evFrac(e);BOX.x1=p.x;BOX.y1=p.y;drawOverlay();runBoxProfile()});
@@ -353,5 +365,68 @@ function drawAxes(){const P=PROJ,t=$('axtop'),r=$('axright');fitReport();drawOve
   axLabel(t,`image: column sums (max ${fm(Math.max(...P.cols))})`,true,'#9aa4b2',0);axLabel(r,`image: row sums (max ${fm(Math.max(...P.rows))})`,false,'#9aa4b2',0)}}
 $('axon').onchange=()=>runProj();$('axzero').onchange=()=>drawAxes();
 new ResizeObserver(()=>{if(PROJ)drawAxes()}).observe($('axgrid'));
+
+/* ---------------------------------------------------------------- pin -> rotation axis (live job; blade/procedures/pin_axis_align.py) */
+let PA={n:0,ev:[],running:false,result:null,timer:null,last:null,doneAt:0};
+const paF=(v,d=1)=>v==null||!isFinite(v)?'–':(+v).toFixed(d), paE=t=>String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function drawPinAlign(g,w,h,d){const m=PA.last;if(!m||!(PA.running||Date.now()-PA.doneAt<8000))return;const W=m.frame_px&&m.frame_px[0];if(!W)return;
+ if(m.window_cx!=null){g.strokeStyle='rgba(52,199,89,.9)';g.lineWidth=1.4*d;g.setLineDash([6*d,5*d]);g.beginPath();g.moveTo(m.window_cx/W*w,0);g.lineTo(m.window_cx/W*w,h);g.stroke();g.setLineDash([])}
+ if(m.pin_col!=null){g.strokeStyle='#ff3b30';g.lineWidth=2*d;g.beginPath();g.moveTo(m.pin_col/W*w,0);g.lineTo(m.pin_col/W*w,h);g.stroke()}
+ g.font=`${12*d}px ui-monospace,monospace`;g.fillStyle='#ffd23f';g.textBaseline='top';g.fillText(`ω ${paF(m.omega,1)}°  ${m.pin_col!=null?'pin col '+paF(m.pin_col,1):'pin NOT in view'}`,8*d,26*d)}
+function paLine(e){const f=paF;
+ switch(e.kind){
+  case 'start':return `start: camera ${e.camera}, tolerance ${e.tol_um} µm, |ω| ≤ ${e.max_deg}°${e.apply?'':' (proposal only: nothing moves except omega)'}`;
+  case 'move':return e.motor==='omega'?`rotate: ω ${f(e.before,1)}° → ${f(e.after,1)}°`:`MOVE ${e.name||e.motor} ${e.mm>=0?'+':''}${f(e.mm,4)} mm → ${f(e.after,4)}  (${paE(e.why)})`;
+  case 'measure':return e.usable?`ω ${f(e.omega,1)}°: pin axis at column ${f(e.pin_col,2)}`:`ω ${f(e.omega,1)}°: pin NOT wholly in view [${paE(e.state)}] ${paE((e.reasons||[])[0]||'')}`;
+  case 'pass':return `pass ${e.pass}: reach −${f(e.reach_minus_deg,0)}° / +${f(e.reach_plus_deg,0)}° · a = ${f(e.a_um,1)} µm, b = ${f(e.b_um,1)} µm · ${e.converged?'NO correction needed ✓':'correction x '+f(e.x_mm,4)+' mm, z '+f(e.z_mm,4)+' mm'}`;
+  case 'note':return '· '+paE(e.text);
+  case 'done':return (e.converged?'✓ ':'■ ')+paE(e.summary||e.reason||'');
+ }return ''}
+function paRender(){
+ const ev=PA.ev,passes=ev.filter(e=>e.kind==='pass'),lastPassIdx=ev.map(e=>e.kind).lastIndexOf('pass');
+ // status line
+ const st=$('pa_status'),res=PA.result,le=ev[ev.length-1];
+ if(PA.running){const cur=(passes.length?passes[passes.length-1].pass:0)+1;let t=le?paLine(le):'starting …';st.innerHTML=`<span class="ok">▶ running</span> · pass ${cur} · <span class="mono">${paE(t)}</span>`}
+ else if(res){st.innerHTML=`<span class="${res.converged?'ok':'bad'}">${res.converged?'✓ converged':(res.stopped?'■ stopped':'✗ not converged')}</span> · ${paE(res.summary||res.reason||'')}`+(res.beam_centering&&res.beam_centering.axis_minus_beam_um!=null?` <span class="mute">· axis − beam centre = ${paF(res.beam_centering.axis_minus_beam_um,2)} µm after the aerox move; pin column at ±90° vs beam: ${Object.entries(res.beam_centering.verify_um_from_beam||{}).map(([k,v])=>k+'°: '+paF(v,2)+' µm').join(', ')}</span>`:res.proposal&&res.proposal.axis_minus_window_um!=null?` <span class="mute">· rotation axis is ${f1(res.proposal.axis_minus_window_um)} µm from the field-of-view centre${res.proposal.applied?' (moved onto it)':(res.proposal.base_move_mm!=null?` (aerox ${res.proposal.base_move_mm>=0?'+':''}${(+res.proposal.base_move_mm).toFixed(4)} mm would centre it)`:'')}</span>`:'')}
+ // log
+ $('pa_log').innerHTML=ev.map(paLine).filter(Boolean).reverse().map(t=>`<div>${paE(t)}</div>`).join('');
+ // table
+ let h='<tr><th class="l">pass</th><th>reach −</th><th>reach +</th><th>a µm</th><th>b µm</th><th>x move mm</th><th>z move mm</th><th class="l">result</th></tr>';
+ for(const p of passes)h+=`<tr><td class="l">${p.pass}</td><td>${paF(p.reach_minus_deg,0)}°</td><td>${paF(p.reach_plus_deg,0)}°</td><td>${paF(p.a_um,2)}</td><td>${paF(p.b_um,2)}</td><td>${p.converged?'–':paF(p.x_mm,4)}</td><td>${p.converged?'–':paF(p.z_mm,4)}</td><td class="l ${p.converged?'ok':''}">${p.converged?'no correction needed':(p.reason?paE(p.reason):'corrected')}</td></tr>`;
+ $('pa_tab').innerHTML=passes.length?h:'';
+ // plot: columns vs omega, one colour per pass; live points of the running pass = usable measures after the last pass event
+ const sets=passes.map(p=>({pts:p.points,fit:p,conv:p.converged}));
+ const live=ev.slice(lastPassIdx+1).filter(e=>e.kind==='measure'&&e.usable).map(e=>[e.omega,e.pin_col]);
+ if(live.length)sets.push({pts:live,live:true});
+ paPlot(sets,ev.filter(e=>e.kind==='measure'&&e.window_cx!=null).map(e=>e.window_cx).slice(-1)[0])}
+const f1=v=>paF(v,0);
+function paPlot(sets,cx){const svg=$('pa_plot');svg.innerHTML='';const all=sets.flatMap(s=>s.pts.map(p=>p[1]));if(!all.length){return}
+ let y0=Math.min(...all,cx==null?1e9:cx),y1=Math.max(...all,cx==null?-1e9:cx);if(y1-y0<20){const m=(20-(y1-y0))/2;y0-=m;y1+=m}const mg=.06*(y1-y0);y0-=mg;y1+=mg;
+ const px=v=>56+(v+95)/190*530,py=v=>166-(v-y0)/(y1-y0)*150;let h='';
+ for(let i=0;i<=4;i++){const yy=y0+(y1-y0)*i/4;h+=`<line x1="56" x2="586" y1="${py(yy)}" y2="${py(yy)}" stroke="var(--line)" stroke-width=".6"/><text x="52" y="${py(yy)+3}" text-anchor="end">${yy.toFixed(0)}</text>`}
+ for(const o of [-90,-60,-30,0,30,60,90])h+=`<line x1="${px(o)}" x2="${px(o)}" y1="16" y2="166" stroke="var(--line)" stroke-width="${o===0?1:.5}"/><text x="${px(o)}" y="182" text-anchor="middle">${o}°</text>`;
+ if(cx!=null&&cx>=y0&&cx<=y1)h+=`<line x1="56" x2="586" y1="${py(cx)}" y2="${py(cx)}" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="5 3"/><text x="60" y="${py(cx)+11}" fill="var(--ok)">field-of-view centre</text>`;
+ const pal=['#9aa7ba','#7aa7e8','#e3a549','#b994f2','#4cc380'];
+ sets.forEach((s,i)=>{const last=i===sets.length-1,col=last?'#ff3b30':pal[Math.min(i,pal.length-1)],op=last?1:.75,pts=s.pts.slice().sort((a,b)=>a[0]-b[0]);
+  if(s.fit&&s.fit.c_px!=null){let d='';for(let o=-90;o<=90;o+=3){const r=o*Math.PI/180,v=s.fit.c_px+s.fit.a_px*Math.cos(r)+s.fit.b_px*Math.sin(r);d+=(d?'L':'M')+px(o).toFixed(1)+','+py(v).toFixed(1)}h+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="1.2" stroke-dasharray="5 3" opacity="${op}"/>`}
+  h+=`<polyline fill="none" stroke="${col}" stroke-width="1.3" opacity="${op}" points="${pts.map(p=>px(p[0]).toFixed(1)+','+py(p[1]).toFixed(1)).join(' ')}"/>`;
+  for(const p of pts)h+=`<circle cx="${px(p[0])}" cy="${py(p[1])}" r="3.4" fill="${col}" opacity="${op}"/>`;
+  h+=`<text x="${60+i*70}" y="11" fill="${col}">● ${s.live?'running':'pass '+(i+1)}</text>`});
+ h+=`<text x="586" y="11" text-anchor="end">pin-axis column (px) vs ω</text>`;svg.innerHTML=h}
+async function paPoll(){try{const r=await api('/api/vbl/pinalign?since='+PA.n);
+  if(r.id!==PA.id){PA.id=r.id;PA.ev=[];PA.n=0;PA.result=null;return paPoll()}
+  PA.ev=PA.ev.concat(r.events);PA.n=r.n;const was=PA.running;PA.running=r.running;PA.result=r.result;
+  const lm=r.events.filter(e=>e.kind==='measure').pop();if(lm)PA.last=lm;
+  $('pa_go').disabled=$('pa_quick').disabled=r.running;$('pa_stop').disabled=!r.running;
+  if(was&&!r.running){PA.doneAt=Date.now();clearInterval(PA.timer);PA.timer=null;refresh(true)}
+  paRender();drawOverlay();if(r.running&&$('live').checked)loadFrame()}catch(e){$('pa_status').innerHTML=`<span class="bad">${paE(e.message)}</span>`}}
+async function paStart(){try{$('live').checked=true;const r=await api('/api/vbl/pinalign/start',{camera:$('cam').value,tol_um:+$('pa_tol').value||2,pace_s:+$('pa_pace').value,centre_axis:$('pa_base').checked});
+  if(!r.started){$('pa_status').innerHTML=`<span class="bad">${paE(r.reason)}</span>`;return}
+  PA.id=r.id;PA.ev=[];PA.n=0;PA.result=null;PA.last=null;PA.running=true;$('pa_go').disabled=$('pa_quick').disabled=true;$('pa_stop').disabled=false;
+  $('pinalign').scrollIntoView({behavior:'smooth',block:'nearest'});if(!PA.timer)PA.timer=setInterval(paPoll,600);paPoll()}
+ catch(e){$('pa_status').innerHTML=`<span class="bad">${paE(e.message)}</span>`}}
+$('pa_go').onclick=$('pa_quick').onclick=paStart;
+$('pa_stop').onclick=async()=>{$('pa_stop').disabled=true;try{await api('/api/vbl/pinalign/stop',{})}catch(e){}};
+paPoll().then(()=>{if(PA.running&&!PA.timer)PA.timer=setInterval(paPoll,600);if(location.hash==='#pinalign')$('pinalign').scrollIntoView({block:'start'})});
 refresh(true);setInterval(()=>{if(!document.hidden){refresh(false);if($('live').checked)loadFrame()}},1500);
 </script></body></html>

@@ -1,6 +1,6 @@
 """Slit and fast-shutter alignment procedures (camera image of a closed slit, or an ion chamber downstream) (interface: blade/instrument/base.py)."""
 import numpy as np
-from ..analysis.frame import analyze_frame, fit_peak
+from ..analysis.beam import analyze_frame, fit_peak
 from ._util import accepts_world
 
 
@@ -23,9 +23,9 @@ def slit_image_centre(inst, slit, cam, closed_mm=0.1, restore=True):
         return {"ok": False, "reason": "the closed slit passes no beam on the camera (slit is far off the beam: scan its centre)"}
     c = an["centroid_px"]
     hs = inst.sim["slits"]["hsign"]
-    d_h = (ref["hotspot_px"]["x"] - c["x"]) * p            # +u mm: how far the open-beam hotspot is to the right of the slit image
-    d_v = -(ref["hotspot_px"]["y"] - c["y"]) * p
-    return {"ok": True, "slit": slit, "slit_image_px": c, "hotspot_px": ref["hotspot_px"], "delta_hcenter_mm": d_h * hs, "delta_vcenter_mm": d_v,
+    d_h = (ref["center_px"]["x"] - c["x"]) * p            # +u mm: how far the open-beam beam centre is to the right of the slit image
+    d_v = -(ref["center_px"]["y"] - c["y"]) * p
+    return {"ok": True, "slit": slit, "slit_image_px": c, "hotspot_px": ref["center_px"], "center_px": ref["center_px"], "delta_hcenter_mm": d_h * hs, "delta_vcenter_mm": d_v,
             "note": "move the centre by the deltas, repeat until |delta| < ~0.01 mm. The beam is not symmetric about the slit's mechanical zero; zero only afterwards."}
 
 
@@ -41,7 +41,7 @@ def align_slit(inst, slit, cam, sizes=(0.8, 0.5, 0.3, 0.2, 0.1), tol_mm=0.004, e
     cc = inst.sim["cameras"][cam]
     if target_px is None:                        # logs: align to a target pixel (960,600 on a 1920x1200 frame), after centring the camera on the hotspot
         target_px = ((cc["cols"] - 1) / 2.0, (cc["rows"] - 1) / 2.0)
-    ref = {"hotspot_px": {"x": target_px[0], "y": target_px[1]}}
+    ref = {"center_px": {"x": target_px[0], "y": target_px[1]}}
     hs = inst.sim["slits"]["hsign"]
     hist, last = [], None
     plan = [s_ for s_ in sizes if s_ < min(h0, v0)] + [sizes[-1]] * extra
@@ -63,7 +63,7 @@ def align_slit(inst, slit, cam, sizes=(0.8, 0.5, 0.3, 0.2, 0.1), tol_mm=0.004, e
                 inst.set(f"{slit}.vsize", v0)
                 return {"ok": False, "slit": slit, "reason": f"no image of the slit closed to {s_} mm even after an IC scan", "history": hist}
         c = an["centroid_px"]
-        dh, dv = (ref["hotspot_px"]["x"] - c["x"]) * p * hs, -(ref["hotspot_px"]["y"] - c["y"]) * p
+        dh, dv = (ref["center_px"]["x"] - c["x"]) * p * hs, -(ref["center_px"]["y"] - c["y"]) * p
         inst.set(f"{slit}.hcenter", inst.ctl(f"{slit}.hcenter") + dh)
         inst.set(f"{slit}.vcenter", inst.ctl(f"{slit}.vcenter") + dv)
         hist.append({"size_mm": s_, "dh": dh, "dv": dv})

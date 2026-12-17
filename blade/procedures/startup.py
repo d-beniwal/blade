@@ -71,7 +71,7 @@ def startup_sequence(inst, element="Re", cam="gh1", log=None, align_slits=("slit
         for fs in FS_IDS:
             align_fast_shutter(inst, fs)
         say("steering vs the WB-slit image", steering_check(inst, cam))
-        say("re-centre the camera on the hotspot", {k: v for k, v in centre_camera_on_beam(inst, cam, "hotspot").items() if k != "analysis"})
+        say("re-centre the camera on the beam (Gaussian-fit centre)", {k: v for k, v in centre_camera_on_beam(inst, cam, "gaussian").items() if k != "analysis"})
         say("exposure re-tuned", tune_exposure(inst, cam))
         say("gap scan after steering", gap_scan(inst, inst.ctl("und.gap"), 0.10, 41, "icB1"))
         say("Th2 scan after steering", th2_scan(inst, 0.004, 21, "icB1"))

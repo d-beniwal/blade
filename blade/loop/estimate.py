@@ -9,12 +9,13 @@ data (bounded least squares; uncertainties from the Jacobian). Observations can 
     res = fit(model, ["gap_err_mm", "th1_err_mdeg"], obs);  apply_estimate(model, res)
 
 What each parameter needs (identifiability): gap_err_mm <- a gap scan (peak position); th2_err_deg <- a Th2 scan; th1_err_mdeg <- mu_t of a foil near its edge;
-steer_xp/yp_urad <- beam centroid minus footprint centre on a camera frame. A single IC value cannot separate these (flux depends on all of them): `fit` reports
+steer_xp/yp_urad <- Gaussian-fit beam centre minus footprint centre on a camera frame. A single IC value cannot separate these (flux depends on all of them): `fit` reports
 the sigma, and a parameter with a huge sigma is NOT identified by the data given."""
 from dataclasses import dataclass, field
 from typing import Callable
 import numpy as np
 from scipy.optimize import least_squares
+from ..analysis.beam import beam_offset_px
 from ..instrument.sim import SimInstrument
 
 # name -> (lo, hi, characteristic scale for the finite-difference step)
@@ -81,22 +82,12 @@ def mu_t_observation(value, element="Re", sigma=0.03):
 
 
 def frame_observation(name, camera, features, sigma_px=3.0, bin_=4):
-    """Camera-frame features (beam centroid minus footprint centre, in px of the binned frame) measured on the real frame; the model renders its own frame and the SAME
+    """Camera-frame features (Gaussian-fit beam centre minus footprint centre, in px of the binned frame) measured on the real frame; the model renders its own frame and the SAME
     analysis gives the prediction. `features` = (dx_px, dy_px) from `beam_offset_px`."""
     def predict(m):
         return np.array(beam_offset_px(m.frame(camera, bin_=bin_)), float)
     return Observation(name, predict, np.array(features, float), sigma_px)
 
-
-def beam_offset_px(img):
-    """(dx, dy) in frame px: the intensity centroid of the beam minus the centre of its footprint box. Steering moves the beam inside the window the slits cut, so this
-    changes smoothly with steering (the 'hotspot' pixel jumps in coarse blocks and is dominated by the texture's hot core, which makes a poor fit feature)."""
-    from ..analysis.frame import analyze_frame
-    an = analyze_frame(img, 1.0)
-    if not an.get("beam"):
-        return (0.0, 0.0)
-    b = an["box_px"]
-    return (an["centroid_px"]["x"] - (b["x0"] + b["x1"]) / 2.0, an["centroid_px"]["y"] - (b["y0"] + b["y1"]) / 2.0)
 
 
 @dataclass

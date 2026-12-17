@@ -1,7 +1,7 @@
 """Tomo-camera procedures: exposure, finding and centring the beam, steering check (interface: blade/instrument/base.py)."""
 import math
 import numpy as np
-from ..analysis.frame import analyze_frame
+from ..analysis.beam import analyze_frame, beam_center
 from ._util import accepts_world
 
 
@@ -67,8 +67,8 @@ def find_beam_on_camera(inst, cam, half_range_mm=3.0, step_mm=None, centre=True)
 
 
 @accepts_world
-def centre_camera_on_beam(inst, cam, which="hotspot", iterations=8):
-    """Move the tomo stage so the hotspot (or footprint centre) sits at the middle of the frame, as the operators do before zeroing X,Y."""
+def centre_camera_on_beam(inst, cam, which="gaussian", iterations=8):
+    """Move the tomo stage so the beam centre (Gaussian-fit by default; which= gaussian|blob|footprint|centroid) sits at the middle of the frame, as the operators do before zeroing X,Y."""
     cc = inst.sim["cameras"][cam]
     st = cc["stage"]
     p = inst.cams[cam]["pixel_um"] * 1e-3
@@ -79,11 +79,7 @@ def centre_camera_on_beam(inst, cam, which="hotspot", iterations=8):
         an = analyze_frame(inst.frame(cam, bin_=2), p * 2e3)
         if not an.get("beam"):
             return {"ok": False, "reason": "no beam in the frame; use find_beam_on_camera"}
-        if which == "hotspot":
-            px = an["hotspot_px"]
-        else:                                   # footprint: centre of its bounding box (the centroid of a beam cut by the frame edge is biased inward)
-            b = an["box_px"]
-            px = {"x": (b["x0"] + b["x1"]) / 2.0, "y": (b["y0"] + b["y1"]) / 2.0}
+        px = dict(zip("xy", beam_center(an, which)))      # footprint = centre of its bounding box (the centroid of a beam cut by the frame edge is biased inward)
         dx_px = px["x"] * 2 - (cc["cols"] - 1) / 2.0
         dy_px = px["y"] * 2 - (cc["rows"] - 1) / 2.0
         inst.set(f"{st}.x", float(np.clip(inst.ctl(f"{st}.x") + sg["xsign"] * dx_px * p, *inst.spec(f"{st}.x")[:2])))
@@ -108,7 +104,7 @@ def steering_check(inst, cam):
         return {"ok": False, "reason": "the footprint is not fully inside the frame: centre the camera on it first (centre_camera_on_beam which='footprint'), or the WB image is larger than the field of view", "analysis": an}
     b = an["box_px"]
     cx, cy = (b["x0"] + b["x1"]) / 2.0, (b["y0"] + b["y1"]) / 2.0
-    dx, dy = (an["hotspot_px"]["x"] - cx) * p, -(an["hotspot_px"]["y"] - cy) * p      # mm, hotspot minus footprint centre (u right, v up)
+    dx, dy = (an["center_px"]["x"] - cx) * p, -(an["center_px"]["y"] - cy) * p      # mm, beam centre minus footprint centre (u right, v up)
     return {"ok": True, "hotspot_minus_footprint_mm": {"h": dx, "v": dy}, "hotspot_minus_footprint_px": {"h": dx / p, "v": -dy / p},
             "suggested_steering_urad": {"xp": -dx * 1e3 / zc, "yp": -dy * 1e3 / zc},     # mm / m = mrad -> x1e3 = urad
             "note": "steering moves the hotspot; the footprint is fixed by the slits. Apply only part of it, then re-measure (a hotspot offset of <10-15 px is accepted).",

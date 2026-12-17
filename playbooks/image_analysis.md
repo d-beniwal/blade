@@ -27,3 +27,7 @@ instead of ImageJ's simplex and its 4-try retry loop. EPICS userCalc output, Ima
 edges, aperture, edge 10-90 % width and plateau bow, marks the edges on the plot and as circles on the image. Positions are um from the frame's left/top edge. One *live*
 checkbox refreshes the frame, the axes and the box profile together. Backend: `vbl_api.profile` (box + direction + fit) and `vbl_api.fit_profile`, which calls
 `blade.analysis.fitting`; the old line-profile tool (lines, width, "profile" and "follow live" buttons) was removed.
+
+
+## Beam centre on a camera frame
+`blade.analysis.beam.analyze_frame` is the one place that measures the beam. Its default centre `center_px` is the centre of the Gaussian fits of the horizontal and vertical profiles (sub-pixel; `center_method` says per axis if it fell back to the blob hotspot). Other estimators (`blob_hotspot_px`, footprint box, `centroid_px`) are reported next to it; pick one explicitly with `beam_center(an, method)`.

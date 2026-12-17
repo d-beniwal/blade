@@ -51,6 +51,19 @@ fz0 = registry.invoke("vbl_centre_pin")
 assert fz0["found"] is False and fz0["moved"] is False and fz0["reason"], fz0
 print("PASS registry: vbl_centre_pin (proposes with apply=False, centres a recognised pin in %d frames, refuses with a reason when no pin is recognised)" % fz["frames"])
 
+registry.invoke("vbl_reset", scenario="ready_for_pin", seed=0)                       # pin -> rotation axis (the page's live panel runs the same routine)
+registry.invoke("vbl_set", control="samE.z", value=_store.require("default").ctl("samE.z") + 0.08)
+al = registry.invoke("vbl_align_pin_axis", apply=False)
+assert al["ok"] and not al["converged"] and al["passes"][0]["z_mm"] is not None and abs(_store.require("default").ctl("samE.ry")) < 1e-6, al
+assert abs(al["moves"][0]["mm"]) > 0 if al["moves"] else True
+al = registry.invoke("vbl_align_pin_axis")
+assert al["converged"] and abs(al["final"]["a_um"]) < 2 and abs(al["final"]["b_um"]) < 2 and al["frames"] < 40, al["summary"]
+registry.invoke("vbl_reset", scenario="startup", seed=0)                              # no pin in view: refused with a reason, x and z untouched
+c0 = {k: v for k, v in _store.require("default").snapshot()["controls"].items() if k in ("samE.x", "samE.z")}
+al0 = registry.invoke("vbl_align_pin_axis")
+assert not al0["converged"] and al0["reason"] and {k: v for k, v in _store.require("default").snapshot()["controls"].items() if k in c0} == c0, al0
+print("PASS registry: vbl_align_pin_axis (apply=False proposes, converges in %d frames, refuses with a reason when the pin is not in view)" % al["frames"])
+
 try:
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client

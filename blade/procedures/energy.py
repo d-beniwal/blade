@@ -4,7 +4,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 from scipy.special import erf
 from ..physics import core as pcore, undulator as pund
-from ..analysis.frame import fit_peak
+from ..analysis.beam import fit_peak
 from ._util import accepts_world
 
 

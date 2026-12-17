@@ -12,6 +12,7 @@ from .. import procedures as P
 from . import pin_find as PF
 from . import pin_fit as PFIT
 from . import pin_alignment as C
+from . import pin_axis_align as PAA
 
 playbook("vbl", ROOT / "playbooks" / "virtual_beamline.md")
 
@@ -197,6 +198,18 @@ def vbl_centre_pin(camera: str = "gh1", apply: bool = True, session: str = "defa
     edges, nothing moves and the reason is returned (use `vbl_find_pin` to search). apply=False only reports the moves it would make."""
     w = _w(session)
     return _done(w, session, PFIT.fit_pin_in_view(w, camera, apply=apply))
+
+
+@tool("vbl", needs_run=False)
+def vbl_align_pin_axis(camera: str = "gh1", tol_um: float = 2.0, apply: bool = True, centre_axis: bool = True, max_deg: float = 90.0, session: str = "default") -> dict:
+    """MOVES the SIMULATED stage (samE.x, samE.z, omega): put the pin onto the rotation axis. The user's procedure: at omega = 0 centre the pin axis on the field of view; rotate to the most
+    negative omega (below max_deg, never beyond 90) at which the WHOLE pin is still in the field of view and note how far its axis moved there (that is the correction for the angle); the same
+    on the positive side; apply the correction (samE.x cancels a, samE.z cancels b of x(w) = c + a cos w + b sin w, fitted over every usable angle); repeat until -90 and +90 both need no
+    correction (< tol_um, default 2 um). Needs the pin whole in view at omega = 0 (use vbl_find_pin / vbl_centre_pin first; nothing is guessed). apply=False measures and only proposes.
+    centre_axis=True (default) then puts the rotation axis onto the BEAM: the pin is moved out of view sideways, the clean beam footprint measured, the pin put back exactly, and samE.aerox moved until the pin axis is on the beam centre (verified at +-90). The page /vbl (panel "Pin -> rotation axis") runs the same routine live.
+    Returns converged, per-pass reach/displacements/a,b (um), moves, frames, final state and a one-line summary."""
+    w = _w(session)
+    return _done(w, session, PAA.align_pin_axis(w, camera, tol_um=tol_um, apply=apply, centre_axis=centre_axis, max_deg=max_deg))
 
 
 @tool("vbl", needs_run=False)

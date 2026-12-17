@@ -19,7 +19,7 @@ The **virtual beamline** (`blade.vbl`, tools `vbl_*`, page `blade-gui vbl`) is t
 | re-peak flux (gap, Th2), re-check energy | as above | icB1, mu_t | back at the reference |
 | Kohzu slits on the hotspot | `vbl_align_slit` (E US, E DS; also C, B), `vbl_slit_ic_scan` for a coarse start | slit image on the frame centre | shifts < 10 um |
 | lenses (hutch E): put one in (x = 0), tilt to focus | `vbl_lens_scan`, prediction in the result | footprint size | narrowest line |
-| rotation axis with the pin | `new_run(backend='vbl', camera='gh1')`, then `align_adaptive` (see `playbooks/alignment.md`; KNOWN OPEN: does not converge on the textured vbl frames) | pin column vs omega | a, b < 1 px; c on the beam |
+| rotation axis with the pin | **`vbl_align_pin_axis`** (2026-11-17; the page's live panel "Pin -> rotation axis" / `blade-gui pinalign` runs the same routine; see `playbooks/pin_axis_align.md`). Old route: `new_run(backend='vbl')` + `align_adaptive` (KNOWN OPEN: does not converge on the textured vbl frames) | pin column vs omega | a, b < 2 um with +-90 deg reachable |
 Re-peak after ANY change of WB size, gap, steering or after a long wait: the first mono crystal warms (Th2 optimum shifts, time constant ~7 min of virtual time).
 
 ## What the images tell you (rules the renderer follows)

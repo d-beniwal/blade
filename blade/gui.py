@@ -61,6 +61,8 @@ class H(BaseHTTPRequestHandler):
             return self._send(loop_api.state(q.get("twin")))
         if u.path == "/api/vbl/state":
             return self._send(vbl_api.state_payload(reveal=q.get("reveal") == "1"))
+        if u.path == "/api/vbl/pinalign":              # live status of the pin -> rotation-axis alignment job (simulator only)
+            return self._send(vbl_api.pin_align_status(int(q.get("since", 0))))
         if u.path == "/api/vbl/frame":
             try:
                 png = vbl_api.frame_png(q.get("camera", "gh1"), int(q.get("bin", 2)), float(q["exposure"]) if q.get("exposure") else None, q.get("auto", "1") == "1")
@@ -141,6 +143,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(vbl_api.projections(body))
             if u.path == "/api/vbl/profile":
                 return self._send(vbl_api.profile(body))
+            if u.path == "/api/vbl/pinalign/start":
+                return self._send(vbl_api.pin_align_start(body))
+            if u.path == "/api/vbl/pinalign/stop":
+                return self._send(vbl_api.pin_align_stop())
             if u.path == "/api/vbl/tool":
                 return self._send(vbl_api.run_tool(body))
         except Exception as e:
@@ -152,7 +158,7 @@ class _Server(ThreadingHTTPServer):
     request_queue_size = 64          # the default backlog (5) resets connections when a page fires several requests at once while a handler is busy
 
 
-PAGES = {"vbl": "/vbl", "loop": "/loop", "twin": "/twin", "kb": "/kb", "physics": "/physics"}
+PAGES = {"vbl": "/vbl", "pinalign": "/vbl#pinalign", "loop": "/loop", "twin": "/twin", "kb": "/kb", "physics": "/physics"}
 
 
 def _is_blade_gui(port):
