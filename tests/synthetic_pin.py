@@ -4,6 +4,7 @@ ground truth (axis column c, pin offsets a, b) that the motors change. No hardwa
 import numpy as np
 from scipy.special import erf, expit
 from blade import config as cfg
+from blade.instrument.base import Instrument
 
 H, W = 1490, 1940
 BEAM_BOX = (457, 1488, 347, 1157)   # x0, x1, y0, y1 of the lit area (from real frames)
@@ -77,3 +78,34 @@ class SyntheticPin:
             img = img - 0.5 * (img - BG) * wedge
         img = img + rng.normal(0, s["noise"] * np.sqrt(np.maximum(img, 1)) * 0.6)
         return np.clip(img, 0, 65535).astype(np.uint16)
+
+
+
+class SyntheticInstrument(Instrument):
+    """`Instrument` face over SyntheticPin (motor roles -> the profile's control names), so procedures that take an Instrument (procedures/pin_axis_align.py) run on
+    frames with exactly known truth. Writable; `.pin` is the fixture (truth: pin.s['a'], ['b'], ['c'] in px; 1 px = DEFAULT_PIXEL_UM)."""
+    name = "synthetic"
+    writable = True
+
+    def __init__(self, **truth):
+        self.pin = SyntheticPin()
+        self.pin.s.update(truth)
+        self.role = {v: k for k, v in cfg.MOTOR_NAMES.items()}
+        self.cams = {cam: {"pixel_um": cfg.DEFAULT_PIXEL_UM} for cam in (cfg.CAMERAS or {"gh1": None})}
+
+    def controls(self):
+        return {n: (-180.0, 180.0, "deg", r) if r == "omega" else (-50.0, 50.0, "mm", r) for n, r in self.role.items()}
+
+    def ctl(self, name):
+        r = self.role[name]
+        return self.pin.s["omega"] if r == "omega" else self.pin.s["pos"][r]
+
+    def set(self, name, value):
+        r = self.role[name]
+        if r == "omega":
+            self.pin.move_omega(value)
+        else:
+            self.pin.move(r, value - self.pin.s["pos"][r])
+
+    def frame(self, cam, exposure=None, bin_=1):
+        return self.pin.acquire()

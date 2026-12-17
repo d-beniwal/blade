@@ -205,7 +205,7 @@ MODELS = [
          how=["Procedures: open gap, nominal gap, gap scan, Th2 scan, select edge, E scan, calibrate energy, tune exposure, find beam on camera, centre camera, steering check, align slit, slit IC scan, align fast shutter, focus camera, lens scan, startup sequence.",
               "readiness() scores the final state against the hidden truth (for tests and agent evaluation only)."],
          params=[], code=["blade/procedures/ (energy, camera, optics, slits, startup, pin_alignment)", "blade/procedures/tools.py (vbl_* and align_* MCP tools)"], evidence=["startup sequence converges from random truths (gap error ~4 um, Th2 ~0, flux 0.997 of the best)", "tests/test_vbl_physics.py"],
-         limits=["The pin alignment procedure (blade align) runs on this simulator but is being reworked; test_vbl currently stops at align_adaptive."]),
+         limits=["The pin -> rotation-axis routine (procedures/pin_axis_align.py, vbl_align_pin_axis) converges on this simulator (tests/test_pin_axis_align.py, tests/test_vbl.py); it needs the pin whole in view at omega = 0 (vbl_find_pin first)."]),
 ]
 
 NOT_MODELLED = [

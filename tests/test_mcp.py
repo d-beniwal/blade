@@ -8,7 +8,8 @@ os.environ["BLADE_RUNS"] = tempfile.mkdtemp()      # keep test runs out of the r
 from blade import registry
 
 tools = registry.load_modules()
-assert {"new_run", "run_status", "align_adaptive", "align_measure", "align_move"} <= set(tools), set(tools)
+assert "align_adaptive" not in tools   # retired 2026-12-17 (vbl_align_pin_axis)
+assert {"new_run", "run_status", "vbl_align_pin_axis", "align_measure", "align_move"} <= set(tools), set(tools)
 r = registry.invoke("new_run", backend="sim")
 res = registry.invoke("align_measure", omega=0)
 assert "view" in res and "beam" in res, res

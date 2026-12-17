@@ -184,14 +184,13 @@ try:                                                                 # the real 
     raise SystemExit("FAIL: epics backend accepted")
 except PermissionError:
     pass
-# KNOWN OPEN (since the beam-texture rework of 2026-11-12, see .context/STATE.md): the adaptive pin alignment does not converge on the virtual beamline's frames
-# (the realistic textured footprint clips the pin; the algorithm itself is covered by tests/test_pin_alignment.py on synthetic frames and by the real-frame tests).
-res = registry.invoke("align_adaptive")
-if res.get("final", {}).get("converged"):
-    tr = registry.invoke("vbl_readiness")["axis"]
-    ok(f"adaptive pin alignment on the virtual beamline converged (truth a={tr['a_px']:+.2f}, b={tr['b_px']:+.2f}, axis-beam={tr['axis_minus_beam_px']:+.2f} px)")
-else:
-    print("OPEN (known, not a failure of this test): adaptive pin alignment on the virtual beamline did not converge:", res.get("reason"))
+# The standard pin -> rotation-axis routine (align_pin_axis; replaced the retired align_adaptive 2026-12-17) on the virtual beamline, checked against the hidden truth
+fp = registry.invoke("vbl_find_pin", camera="gh1")
+res = registry.invoke("vbl_align_pin_axis", camera="gh1")
+tr = registry.invoke("vbl_readiness")["axis"]
+assert res["converged"], (fp.get("reason"), res.get("reason"), res.get("summary"))
+assert abs(tr["a_px"]) < 3 and abs(tr["b_px"]) < 3, tr
+ok(f"pin -> rotation axis on the virtual beamline converged (truth a={tr['a_px']:+.2f}, b={tr['b_px']:+.2f}, axis-beam={tr['axis_minus_beam_px']:+.2f} px)")
 
 # ---------------------------------------------------------------------------------------------------------------------------------- GUI endpoints
 from blade import gui

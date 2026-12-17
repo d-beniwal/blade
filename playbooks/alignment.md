@@ -2,8 +2,10 @@
 
 **Status (2026-11-15).** This is the former `blade align` module, consolidated into the procedure library (`blade/procedures/pin_alignment.py`; image analysis `blade/pinregion/`, the one pin workflow: `playbooks/pin_workflow_v2.md`).
 The old CLI, the "Alignment Monitor" GUI page and the hardware backend were **retired**: BLADE does not command the real beamline. It runs on the SIMULATOR only (MCP tools `new_run`, `align_*`)
-and its decision logic is tested on synthetic frames (`tests/test_pin_alignment.py`) and real frames (`tests/test_identity.py`, `tests/test_partial.py`, need the knowledge tree).
-**KNOWN OPEN:** on the virtual beamline's textured frames `align_adaptive` does not converge (the realistic footprint clips the pin; see `.context/STATE.md`).
+and it is tested on synthetic frames (`tests/test_pin_alignment.py`), the virtual beamline (`tests/test_pin_axis_align.py`) and real frames (`tests/test_pinregion.py`, needs the knowledge tree).
+**Standard routine since 2026-12-17: `vbl_align_pin_axis`** (`procedures/pin_axis_align.py`, playbook `playbooks/pin_axis_align.md`, live panel on `/vbl`). The former `align_adaptive` (`do_adaptive_align`) was
+**retired**: a head-to-head on 6 vbl starts and the synthetic fixture showed the new routine converges as well, faster, catches a flipped x sign the old one missed, and the old one's only extra
+(its built-in pin search) is `vbl_find_pin` called first. The `align_*` tools below remain as manual / diagnostic building blocks on a `new_run`.
 What follows is the knowledge worth keeping: the model, what detection tells you, and the procedure the operators/hardware tests validated (2026-10-28/30).
 
 Goal: put the **pin on the rotation axis** (a, b → 0) and the **rotation axis on the beam centre** (c → beam centre). Assumes the beam is already on the tomo detector.
@@ -11,7 +13,7 @@ Everything beamline-specific (cameras, pixel sizes, motor names, signs, limits, 
 Equipment-style limits remain in the procedure as sanity checks: per-step move limits (`MAX_STEP_PIN_MM`, `MAX_STEP_BASE_MM`; moves are split), rotation within ±`MAX_ROT_DEG` (90°).
 
 ## Tools (MCP; each acts on the run's simulated instrument)
-`new_run`, `align_goto_omega`, `align_measure`, `align_sweep`, `align_propose` (moves nothing), `align_adaptive` (the standard routine), `align_fast`, `align_step_pm`, `align_find_pin`, `align_move`, `align_calibrate`,
+`new_run`, `align_goto_omega`, `align_measure`, `align_sweep`, `align_propose` (moves nothing), `align_fast`, `align_step_pm`, `align_find_pin`, `align_move`, `align_calibrate`,
 `run_status`, `add_note`, `finish_run`. On a read-only instrument every move raises `ReadOnlyError`.
 
 ## Model (what the numbers mean)
@@ -28,14 +30,13 @@ flank + the learned top width were used). Rejected frames carry `reasons`; never
 The pin's top width is learned from the first both-flank frames (so measure ω=0 first, or let `step-pm` do it). Raw frames are in `runs/<id>/raw/*.npz`.
 
 ## Procedure (no calibration — signs/scales are confirmed constants)
-1. `new_run(backend='sim'|'vbl', camera=...)`; `add_note` the plan.
-2. `align_adaptive`. It does, by itself: ω→0 · bring the pin into view (`align_find_pin` / hint moves) · centre the pin axis on the beam centre (x) · pass 1: rotate +15° steps until the pin cannot
-   be measured (if not even at 15°: retry with 7.5°, then 3.75°), then − likewise (a half-visible pin is located from its visible part and counts with weight 0.3) · fit x(ω)=c+a·cosω+b·sinω to every measurement · correct (z←b; x←a, only a fraction
-   if the range is < 30°; base←c−beam only if the range ≥ 30°) · repeat. Done when |a|,|b| < `TOL_AB_PX` and |c−beam| < `TOL_C_PX`. It stops with a reason if a/b fail to shrink after a correction
-   (sign suspect; the check allows for only part of a having been applied), if the pin leaves the view within the smallest step (3.75°), or after `--max-passes`. When the pin is measurable over only a few degrees the pass corrects z from b alone (small-angle mode) and the next pass has a larger range.
-3. Result JSON: `passes` (limits ±, n points, a, b, c−beam, applied moves). If `ok` is false read `reason`, narrate it, `finish_run(status='failed')`. Otherwise `finish_run(status='ok', summary='<final a, b, c−beam>')`.
-Manual / diagnostic building blocks: `align_step_pm`, `align_fast`, `align_sweep`, `align_calibrate`, `align_propose`, `align_move`. `align_calibrate` is not part of a normal run.
+1. Pin whole in view at ω = 0: `vbl_find_pin` (then `vbl_centre_pin` if needed). The routine refuses a start without it (nothing is guessed).
+2. `vbl_align_pin_axis` (`apply=False` only proposes). Per pass: bisect for the farthest −ω and +ω with the whole pin in view (first look at the previous reach, so a nearly aligned pin costs 0, −90, +90) ·
+   least-squares fit of x(ω)=c+a·cosω+b·sinω over every usable angle · samE.x ← −a, samE.z ← −b (below 15° reach only b; below 30° only part of a) · repeat until ±90 are both reachable and |a|,|b| < `tol_um` (2 µm).
+   Stops with a reason if a or b does not shrink after a correction (sign / backlash suspect). Then, by default (`centre_axis=True`), parks the pin sideways, measures the clean beam, restores the pin and moves the base (aerox) until the axis is on the beam centre, verified at ±90.
+3. Result JSON: `passes` (reach ±, displacements, a, b in µm, moves), `final`, `beam_centering`, `summary`. If `converged` is false read `reason` and narrate it.
+Manual / diagnostic building blocks on a `new_run`: `align_step_pm`, `align_fast`, `align_sweep`, `align_calibrate`, `align_propose`, `align_move`, `align_find_pin`. `align_calibrate` is not part of a normal run.
 Narrate with `add_note` before each decision.
 
 ## Reference
-`tests/test_pin_alignment.py` (synthetic frames, full adaptive alignment), `tests/test_detection.py` (detection logic), `tests/test_identity.py` / `tests/test_partial.py` (real frames; knowledge tree).
+`tests/test_pin_alignment.py` (synthetic frames with known truth, sign guards), `tests/test_pin_axis_align.py` (virtual beamline, incl. axis -> beam), `tests/test_pinregion.py` (detection; real frames need the knowledge tree).

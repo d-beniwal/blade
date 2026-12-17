@@ -31,7 +31,7 @@ from ._util import accepts_world
 MIN_MOVE_MM = 0.0002
 MIN_REACH_DEG = 0.1             # a pin that leaves the field of view before this angle on either side (>= ~10 mm off the axis) cannot be measured at all: the run stops (nothing is guessed)
 B_ONLY_DEG = 15.0               # below this reach only b (samE.z) is corrected, from the slope at the reachable angles; a needs a larger angle. Reach then grows pass by pass
-A_FULL_DEG = 30.0               # below this reach the cos term is poorly determined: only a fraction of the x correction is applied (as procedures/pin_alignment.py does)
+A_FULL_DEG = 30.0               # below this reach the cos term is poorly determined: only a fraction of the x correction is applied (as the retired do_adaptive_align did)
 
 
 class Stopped(Exception):

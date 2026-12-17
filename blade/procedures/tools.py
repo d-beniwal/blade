@@ -202,7 +202,7 @@ def vbl_centre_pin(camera: str = "gh1", apply: bool = True, session: str = "defa
 
 @tool("vbl", needs_run=False)
 def vbl_align_pin_axis(camera: str = "gh1", tol_um: float = 2.0, apply: bool = True, centre_axis: bool = True, max_deg: float = 90.0, session: str = "default") -> dict:
-    """MOVES the SIMULATED stage (samE.x, samE.z, omega): put the pin onto the rotation axis. The user's procedure: at omega = 0 centre the pin axis on the field of view; rotate to the most
+    """MOVES the SIMULATED stage (samE.x, samE.z, omega): put the pin onto the rotation axis. The user's procedure: with the whole pin in view at omega = 0 (no centring move), rotate to the most
     negative omega (below max_deg, never beyond 90) at which the WHOLE pin is still in the field of view and note how far its axis moved there (that is the correction for the angle); the same
     on the positive side; apply the correction (samE.x cancels a, samE.z cancels b of x(w) = c + a cos w + b sin w, fitted over every usable angle); repeat until -90 and +90 both need no
     correction (< tol_um, default 2 um). Needs the pin whole in view at omega = 0 (use vbl_find_pin / vbl_centre_pin first; nothing is guessed). apply=False measures and only proposes.
@@ -322,12 +322,6 @@ def align_sweep(run, angles: list[float] | None = None) -> dict:
 def align_propose(run) -> dict:
     """From the last sweep fit, propose the z, x and base moves (mm) that would align the axis. Moves nothing."""
     return C.do_propose(run)
-
-
-@tool("alignment", moves=True)
-def align_adaptive(run, step: float = 15.0, max_passes: int = 6) -> dict:
-    """STANDARD alignment routine: rotate until the pin leaves the view on each side, fit, correct (z, x, base), repeat until within tolerance. Moves motors."""
-    return C.do_adaptive_align(run, step, max_passes)
 
 
 @tool("alignment", moves=True)

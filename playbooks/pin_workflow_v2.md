@@ -94,7 +94,7 @@ bring both corners inside the FoV with margin. The shadow search with the chuck 
 3. **Top width 2.5 % larger** than the earlier value (edge definition: steepest gradient vs 50 % level). Fine for identity checks; matters if um widths are used as a scale -
    pick one definition.
 4. One-flank frames depend on a learned width; a run that starts on a one-flank frame has no `pin_col` until a two-flank frame arrives.
-5. Simulator: `do_measure` / `do_sweep` / `do_find_pin` on a `vbl` run work with the new measure (2026-11-17 smoke: in_view, a -131 / b -17 px, found in 0 steps); the full adaptive align on the vbl is still the old open problem.
+5. Simulator: `do_measure` / `do_sweep` / `do_find_pin` on a `vbl` run work with the new measure (2026-11-17 smoke: in_view, a -131 / b -17 px, found in 0 steps); the full pin -> axis alignment on the vbl converges with `align_pin_axis` (the adaptive align was retired 2026-12-17).
 6. Code location: `blade/analysis/` is currently matched by `.gitignore` line `analysis/` (unanchored), so new files there would be untracked. Anchor it (`/analysis/`)
    or place the new modules elsewhere before promoting.
 
