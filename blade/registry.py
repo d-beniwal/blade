@@ -53,11 +53,26 @@ def load_modules():
     return TOOLS
 
 
+LOCKLESS = ("real_stop", "get_mode")         # must never queue behind a running scan: the operator STOP and the status read
+
+
+def _plan_ctx(t):
+    """In REAL BEAMLINE mode every tool that can move hardware runs inside the instrument's single-plan guard (blade/instrument/hardware.py: plan)."""
+    import contextlib
+    if t.moves:
+        from . import mode
+        if mode.is_real():
+            return mode.real_instrument().plan(t.name)
+    return contextlib.nullcontext()
+
+
 def invoke(name, run_id=None, **kw):
     """Run a registered tool and return its JSON-safe result (saved to the run's outputs/ when the tool uses a run)."""
     load_modules()
     t = TOOLS[name]
-    with _LOCK:
+    if name in LOCKLESS:
+        return _json(t.fn(**kw))
+    with _LOCK, _plan_ctx(t):
         if not t.needs_run:
             return _json(t.fn(**kw))
         from .session import Run

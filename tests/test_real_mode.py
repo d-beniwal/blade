@@ -23,7 +23,7 @@ class FakeMotor:
         self.rec, self.rbv, self.egu, self.lo, self.hi, self.arrive = rec, rbv, egu, lo, hi, arrive
         self.moves, self.stopped = [], 0
     def get(self, f):
-        return {"RBV": self.rbv, "EGU": self.egu, "LLM": self.lo, "HLM": self.hi, "DMOV": 1}[f]
+        return {"RBV": self.rbv, "EGU": self.egu, "LLM": self.lo, "HLM": self.hi, "DMOV": 1, "VELO": 1000.0, "ACCL": 0.1, "BDST": 0.0, "BVEL": 1000.0}[f]
     def move(self, target, wait=True, ignore_limits=False, timeout=60):
         assert wait and not ignore_limits
         self.moves.append(target)

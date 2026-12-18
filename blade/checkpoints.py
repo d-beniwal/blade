@@ -136,19 +136,20 @@ def restore(inst, cid, apply=False):
         raise MoveRefused(f"restore of {cid} refused before anything moved: {blockers}")
     if not todo:
         return {**plan, "applied": True, "note": "every device is already at its saved value"}
-    before = create(inst, f"before restore of {cid}", "before-restore", tool="checkpoint_restore", args={"from": cid})
-    done = []
-    err = None
-    try:
-        for r in todo:
-            with inst.long_moves():
-                inst.set(r["control"], r["saved"])
-            done.append(r["control"])
-    except BaseException as ex:
-        err = ex
-    after = create(inst, f"after restore of {cid}" + (f" (STOPPED: {type(err).__name__})" if err else ""), "after-restore", tool="checkpoint_restore", args={"from": cid})
-    if err:
-        raise MoveRefused(f"restore of {cid} stopped after {done}: {err}. Checkpoints: before {before['id']}, after {after['id']}") from err
+    with inst.plan("checkpoint_restore"):                  # one plan at a time: a restore never interleaves with a running scan
+        before = create(inst, f"before restore of {cid}", "before-restore", tool="checkpoint_restore", args={"from": cid})
+        done = []
+        err = None
+        try:
+            for r in todo:
+                with inst.long_moves():
+                    inst.set(r["control"], r["saved"])
+                done.append(r["control"])
+        except BaseException as ex:
+            err = ex
+        after = create(inst, f"after restore of {cid}" + (f" (STOPPED: {type(err).__name__})" if err else ""), "after-restore", tool="checkpoint_restore", args={"from": cid})
+        if err:
+            raise MoveRefused(f"restore of {cid} stopped after {done}: {err}. Checkpoints: before {before['id']}, after {after['id']}") from err
     return {**plan, "applied": True, "moved": done, "before": before["id"], "after": after["id"]}
 
 

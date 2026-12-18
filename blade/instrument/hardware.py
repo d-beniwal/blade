@@ -20,6 +20,7 @@ Reads still go through blade/instrument/readonly.py (name allow-list, GET only).
 import json
 import math
 import os
+import threading
 from contextlib import contextmanager
 import time
 import numpy as np
@@ -30,12 +31,19 @@ from .. import access
 from .base import ReadOnlyError
 from .epics import EpicsReader, _GetOnlyChannel, validate_name, Unmapped
 from .readonly import Reader, attach_thread
+try:
+    import fcntl                                   # cross-process locks (GUI + MCP server can both command the beamline); absent on Windows
+except ImportError:
+    fcntl = None
 
 ROLES = ("omega", "x", "y", "z", "base")
 GENERIC_STEP = {"mm": 0.5, "deg": 0.25}     # chunk size for mapped motors other than the station's five (one set() is split into steps of at most this)
 # controls that are never commandable through the generic path even if they were mapped: undulator / mono / foils / attenuators / shutters / cameras need their own reviewed drivers
 GENERIC_EXCLUDED = ("und.", "hem.", "foil", "atten", "fs", "shutter", "ring.", "steer.", "gh1.", "pg1.", "pg5.", "retiga2.")
 MAX_MOVE_MM = float(os.environ.get("BLADE_MAX_MOVE_MM", "10"))   # one linear move command may not travel farther than this (a typo, a wrong frame, or a simulator prior far from the real position is refused, not executed)
+MAX_RUN_S = float(os.environ.get("BLADE_MAX_RUN_S", "30"))     # a motor is never commanded to run continuously for longer than this (hard watchdog; segments are planned shorter)
+REST_S = float(os.environ.get("BLADE_REST_S", "10"))           # rest between two runs of one motor once MAX_RUN_S of motion has accumulated
+RUN_MARGIN = 1.25                                              # predicted time (distance / VELO + ACCL + backlash) is multiplied by this when a move is split
 MAX_CHUNKS = 200                      # one set() never turns into more chunks than this (a typo like 250 instead of 2.5 mm is refused, not executed)
 PVA_REQUEST = "field(value,dimension,uniqueId,attribute,codec,uncompressedSize)"
 
@@ -82,6 +90,10 @@ class EpicsInstrument(EpicsReader):
         self._grab_fn = grab
         self.settle_frames = int(settle_frames)
         self._armed = False
+        self._mlocks = {}                                   # motor record -> RLock: commands to one motor run one at a time
+        self._duty = {}                                     # motor record -> [seconds of motion in the current burst, monotonic time the last run ended]
+        self._plan_mx = threading.Lock()
+        self._plan = {"owner": None, "depth": 0, "label": None, "fd": None}
         self._long = 0                                      # >0 inside long_moves() (a person-approved checkpoint restore)
         self._stopped = False                               # set by stop_all (operator STOP); cleared only by a deliberate arm()
         self._motors = {}
@@ -119,6 +131,96 @@ class EpicsInstrument(EpicsReader):
     def arm(self):
         self._armed = True
         self._stopped = False
+
+    # -- exclusion: one plan at a time (threads AND processes), one command per motor at a time --------------------------------------------------
+    def _lockdir(self):
+        from .. import home
+        d = home.beamline_dir(self.beamline, "locks")
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError as ex:
+            raise MoveRefused(f"cannot create the lock folder {d}: {ex} (no move without exclusion locks)") from ex
+        return d
+
+    def _flock(self, fname, wait_s):
+        """Exclusive advisory file lock (blocks other threads and other BLADE processes on this machine). Returns the open file; the caller closes it to release."""
+        if fcntl is None:
+            return None
+        f = open(self._lockdir() / fname, "a+")
+        t0 = time.time()
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return f
+            except OSError:
+                if not self._armed:
+                    f.close()
+                    raise NotArmed("disarmed while waiting for a motor lock")
+                if time.time() - t0 >= wait_s:
+                    f.seek(0)
+                    who = f.read().strip()[:200]
+                    f.close()
+                    raise MoveRefused(f"{fname}: still locked by another BLADE plan/process after {wait_s:g} s ({who or 'owner unknown'}); two commands must never drive one motor at once")
+                time.sleep(0.05)
+
+    @contextmanager
+    def plan(self, label):
+        """ONE PLAN AT A TIME. Every tool/procedure that can move motors runs inside this (the registry wraps all `moves=True` tools; `set` and a checkpoint restore enter it too). Re-entering
+        from the same thread is allowed (a plan calls `set`); another thread or another BLADE process that tries to start a plan meanwhile is REFUSED immediately, not queued: two plans
+        must never interleave commands on the same motors. STOP is never blocked by this."""
+        me = threading.get_ident()
+        with self._plan_mx:
+            pl = self._plan
+            if pl["owner"] not in (None, me):
+                self._log(event="refused", why=f"plan '{label}' while '{pl['label']}' is running")
+                raise MoveRefused(f"cannot start '{label}': the plan '{pl['label']}' is already moving the beamline (one plan at a time); wait for it to finish or press STOP")
+            if pl["owner"] is None:
+                fd = self._flock("plan.lock", 0.0)
+                if fd is not None:
+                    fd.seek(0); fd.truncate(); fd.write(json.dumps({"pid": os.getpid(), "plan": label, "utc": datetime.now(timezone.utc).isoformat(timespec="seconds")})); fd.flush()
+                pl.update(owner=me, label=label, fd=fd, depth=0)
+            pl["depth"] += 1
+        try:
+            yield
+        finally:
+            with self._plan_mx:
+                pl["depth"] -= 1
+                if pl["depth"] <= 0:
+                    if pl["fd"] is not None:
+                        pl["fd"].close()
+                    pl.update(owner=None, label=None, fd=None, depth=0)
+
+    @contextmanager
+    def _motor_exclusive(self, rec):
+        """Commands to one motor are strictly sequential: an in-process RLock plus a file lock for other BLADE processes."""
+        lock = self._mlocks.setdefault(rec, threading.RLock())
+        if not lock.acquire(timeout=max(60.0, 3 * MAX_RUN_S)):
+            raise MoveRefused(f"{rec}: another command is still driving this motor")
+        fd = None
+        try:
+            fd = self._flock("motor_" + rec.replace(":", "_").replace("/", "_") + ".lock", max(60.0, 3 * MAX_RUN_S))
+            yield
+        finally:
+            if fd is not None:
+                fd.close()
+            lock.release()
+
+    def _rest_if_needed(self, rec, est_s, name):
+        """Duty cycle: at most MAX_RUN_S of accumulated motion, then REST_S of rest, then again. Called before every run segment; sleeps (interruptibly: STOP wakes it) when the next
+        segment would push the current burst past MAX_RUN_S. Gaps of at least REST_S reset the burst."""
+        d = self._duty.setdefault(rec, [0.0, None])
+        now = time.monotonic()
+        if d[1] is not None and now - d[1] >= REST_S:
+            d[0] = 0.0
+        if d[0] > 0 and d[0] + est_s > MAX_RUN_S:
+            wait = REST_S - (now - d[1]) if d[1] is not None else REST_S
+            self._log(event="rest", control=name, record=rec, rest_s=round(max(wait, 0), 1), burst_s=round(d[0], 1))
+            end = time.monotonic() + max(wait, 0)
+            while time.monotonic() < end:
+                if not self._armed:
+                    raise MoveFailed(f"{name}: stopped during the rest between runs (disarmed / operator STOP)")
+                time.sleep(min(0.1, max(end - time.monotonic(), 0)))
+            d[0] = 0.0
 
     @contextmanager
     def long_moves(self):
@@ -203,6 +305,11 @@ class EpicsInstrument(EpicsReader):
                 if not rep["units"].lower().startswith(want):
                     rep["problems"].append(f"units are '{rep['units']}', expected {want}")
                 rep["limits"] = [m.get("LLM"), m.get("HLM")]
+                try:
+                    if not float(rep["limits"][1] or 0) > float(rep["limits"][0] or 0):
+                        rep["warnings"] = ["no soft limits (.LLM/.HLM): BLADE will refuse to move this motor until they are set"]
+                except (TypeError, ValueError):
+                    pass
             except Exception as ex:                          # unreachable IOC etc.
                 rep["problems"].append(f"{type(ex).__name__}: {ex}")
             out[name] = rep
@@ -215,12 +322,19 @@ class EpicsInstrument(EpicsReader):
             return GENERIC_STEP.get(unit)
         return {"x": cfg.MAX_STEP_PIN_MM, "y": cfg.MAX_STEP_PIN_MM, "z": cfg.MAX_STEP_PIN_MM, "base": cfg.MAX_STEP_BASE_MM}.get(role)
 
-    def _wait_done(self, m, name, target, tol):
-        t0 = time.time()
-        while time.time() - t0 < cfg.MOVE_TIMEOUT_S:
+    def _wait_done(self, m, name, target, tol, t0=None):
+        """After a run: DMOV must be 1 within MAX_RUN_S (+2 s grace) of its start, else the motor is stopped and the move fails (no run lasts longer than MAX_RUN_S); then RBV must be at the target."""
+        t0 = time.monotonic() if t0 is None else t0
+        while time.monotonic() - t0 < MAX_RUN_S + 2.0:
             if m.get("DMOV") == 1:
                 break
             time.sleep(0.05)
+        else:
+            try:
+                m.stop()
+            except Exception:
+                pass
+            raise MoveFailed(f"{name}: still moving {MAX_RUN_S:g} s after the run started; the motor was stopped (no run may last longer than {MAX_RUN_S:g} s)")
         rbv = m.get("RBV")
         if rbv is None or abs(float(rbv) - target) > tol:
             raise MoveFailed(f"{name}: readback {rbv} != target {target} (tolerance {tol})")
@@ -277,7 +391,10 @@ class EpicsInstrument(EpicsReader):
             raise MoveRefused(f"{name}: record units are '{egu}', expected {want} - refusing to move")
         target = (value - e.offset) / e.scale                                        # simulator value -> the record's own (user) coordinate
         lo, hi = float(m.get("LLM") or 0), float(m.get("HLM") or 0)
-        if hi > lo and not (lo <= target <= hi):
+        if not hi > lo:                                      # no soft limits defined (LLM = HLM = 0): the commanded position could not be bounded
+            self._log(event="refused", control=name, value=value, target=target, why="no soft limits", limits=[lo, hi])
+            raise MoveRefused(f"{name}: the record {rec} has no soft limits (LLM={lo}, HLM={hi}); BLADE only commands motors whose .LLM/.HLM are set, so every target is provably inside them. Set them on the record first")
+        if not (lo <= target <= hi):
             self._log(event="refused", control=name, value=value, target=target, why="soft limits", limits=[lo, hi])
             raise MoveRefused(f"{name}: target {target:.4f} {want} (sim value {value}) is outside the soft limits [{lo}, {hi}]")
         here = self.read_float(e.pv_name)
@@ -287,10 +404,25 @@ class EpicsInstrument(EpicsReader):
                               "($BLADE_MAX_MOVE_MM). Move closer in steps (vbl_set) first - a simulator prior or a wrong coordinate frame must not drive the stage across its travel")
         lim = self._step_limit(role, want)
         n = 1 if not lim else max(1, int(math.ceil(abs(target - here) / lim - 1e-12)))
+        dist = abs(target - here)
+        try:                                                 # run time: split so that no single run is predicted to take longer than ~80 % of MAX_RUN_S
+            velo, accl = float(m.get("VELO") or 0), float(m.get("ACCL") or 0)
+            bdst, bvel = abs(float(m.get("BDST") or 0)), float(m.get("BVEL") or 0)
+        except (TypeError, ValueError) as ex:
+            raise MoveRefused(f"{name}: cannot read the motor's speed (.VELO/.ACCL/.BDST): {ex}") from ex
+        if not velo > 0:
+            self._log(event="refused", control=name, value=value, why="no velocity")
+            raise MoveRefused(f"{name}: the record {rec} reports VELO={velo}: its run time cannot be bounded, so it is not commanded")
+        fixed = accl + (bdst / bvel if bvel > 0 else (bdst / velo if bdst else 0.0))
+        seg_budget = 0.8 * MAX_RUN_S / RUN_MARGIN - fixed
+        if seg_budget <= 0:
+            raise MoveRefused(f"{name}: acceleration/backlash time ({fixed:.1f} s) leaves no room inside {MAX_RUN_S:g} s per run")
+        n = max(n, int(math.ceil(dist / (seg_budget * velo) - 1e-12)))
+        est_s = RUN_MARGIN * (dist / n / velo + fixed)       # predicted duration of one run
         if n > MAX_CHUNKS:
             self._log(event="refused", control=name, value=value, target=target, why=f"{n} chunks")
             raise MoveRefused(f"{name}: {abs(target - here):.3f} {want} would take {n} steps of {lim} {want} (limit {MAX_CHUNKS}); check the target")
-        return {"control": name, "record": rec, "role": role, "unit": want, "value": value, "target": target, "here": here, "chunks": n, "limits": [lo, hi], "_m": m}
+        return {"control": name, "record": rec, "role": role, "unit": want, "value": value, "target": target, "here": here, "chunks": n, "limits": [lo, hi], "est_run_s": est_s, "est_total_s": n * est_s + max(0, int(n * est_s // MAX_RUN_S)) * REST_S, "_m": m}
 
     def plan_scan(self, name, values):
         """Vet a whole 1-D scan BEFORE anything moves: every point must pass `vet` (armed, commandable, ticked on the Devices page, verified mapping, units, soft limits, step count).
@@ -305,24 +437,40 @@ class EpicsInstrument(EpicsReader):
         return {"control": name, "record": first["record"], "unit": first["unit"], "points": len(pts), "range": [min(pts), max(pts)], "ok": True}
 
     def set(self, name, value):
-        plan = self.vet(name, value)
+        ent = self.writable_controls.get(name)
+        with self.plan(f"set {name}"):
+            if ent is None:                                  # vet() refuses (and logs) an unknown control
+                self.vet(name, value)
+            with self._motor_exclusive(ent[1]):
+                return self._set_locked(name, value)
+
+    def _set_locked(self, name, value):
+        plan = self.vet(name, value)                         # re-read under the motor lock: `here`, limits and units are current
         role, rec, m, target, here, n, want = plan["role"], plan["record"], plan["_m"], plan["target"], plan["here"], plan["chunks"], plan["unit"]
+        lo, hi = plan["limits"]
         value = plan["value"]
-        self._log(strict=True, event="command", control=name, record=rec, sim_value=value, target=target, start=here, chunks=n)
+        pts = [here + (target - here) * k / n for k in range(1, n + 1)]
+        if any(not (lo - 1e-9 <= q <= hi + 1e-9) for q in pts):              # every commanded position, not just the end point, inside the soft limits
+            self._log(event="refused", control=name, value=value, why="a segment leaves the soft limits", limits=[lo, hi])
+            raise MoveRefused(f"{name}: a segment of this move would leave the soft limits [{lo}, {hi}]")
+        self._log(strict=True, event="command", control=name, record=rec, sim_value=value, target=target, start=here, chunks=n, est_run_s=round(plan["est_run_s"], 1))
         self._moved = True
-        for k in range(1, n + 1):
+        for k, step_to in enumerate(pts, 1):
             if not self._armed:                              # STOP / disarm between chunks: the move ends where it is
                 self._log(event="failed", control=name, record=rec, chunk=k, of=n, error="disarmed during the move")
                 raise MoveFailed(f"{name}: stopped before chunk {k}/{n} (disarmed / operator STOP); the stage is where it stopped")
-            step_to = here + (target - here) * k / n
             tol = cfg.OMEGA_TOL_DEG if role == "omega" else max(0.002, abs(target - here) / n * 0.05)
+            self._rest_if_needed(rec, plan["est_run_s"], name)
+            t0 = time.monotonic()
             try:
-                m.move(step_to, wait=True, ignore_limits=False, timeout=cfg.MOVE_TIMEOUT_S)
-                self._wait_done(m, name, step_to, tol)
+                m.move(step_to, wait=True, ignore_limits=False, timeout=MAX_RUN_S)
+                self._wait_done(m, name, step_to, tol, t0)
             except Exception as ex:
+                self._duty_end(rec, time.monotonic() - t0)
                 self._log(event="failed", control=name, record=rec, chunk=k, of=n, target=step_to, error=f"{type(ex).__name__}: {ex}")
                 self.emergency_stop()
                 raise (ex if isinstance(ex, MoveFailed) else MoveFailed(f"{name}: {type(ex).__name__}: {ex}")) from ex
+            self._duty_end(rec, time.monotonic() - t0)
         rb = self.ctl(name)
         self._log(event="done", control=name, readback=rb)
         try:                                                 # device history: the value this move ended at (stored only if it differs from the last stored one)
@@ -332,6 +480,11 @@ class EpicsInstrument(EpicsReader):
         except Exception:
             pass
         return rb
+
+    def _duty_end(self, rec, dt):
+        d = self._duty.setdefault(rec, [0.0, None])
+        d[0] += max(dt, 0.0)
+        d[1] = time.monotonic()
 
     def emergency_stop(self):
         """Ask every motor this instrument has touched to stop (the old backend's failure behaviour: stop, then raise). Best effort; never raises."""
