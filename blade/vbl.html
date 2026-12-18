@@ -57,10 +57,10 @@ svg.plot text{fill:var(--mute);font:10px var(--mono)}
 .pinres{font:11.5px/1.4 var(--mono);margin:2px 0}
 .fitres{font:11.5px/1.4 var(--mono);margin-top:4px}.fitres b{color:var(--acc)}
 html[data-real] .wrap>*:not(.top):not(.real-only):not(#actcard):not(#rcbar):not(.main){opacity:.5;pointer-events:none}
-html[data-real] .main>.col:first-child{opacity:.5;pointer-events:none}
+html[data-real] .main>.col:first-child>.card:not(#camcard){opacity:.5;pointer-events:none}
 .rc-ok{outline:2px solid var(--ok,#2a9d4b);outline-offset:1px;border-radius:4px}.rc-no{opacity:.45}.rc-no input,.rc-no button,.rc-no select{cursor:not-allowed}
 .rcb{font-weight:700;margin-left:4px}.rcb.y{color:var(--ok,#2a9d4b)}.rcb.n{color:var(--bad)}
-#rcbar{display:none}html[data-real] #rcbar{display:block}
+#rcbar{display:none}.rlive{display:none;background:var(--bad);color:#fff;border-radius:4px;padding:0 6px;font-size:11px;text-transform:none}html[data-real] .rlive{display:inline-block}html[data-real] #rcbar{display:block}
 #acts button.real-no,#gscan.real-no{background:var(--bad);color:#fff;border-color:var(--bad)}
 #acts button.real-no:hover{filter:brightness(1.1)}
 .gs input,.gs select{font:inherit}
@@ -71,7 +71,7 @@ html[data-real] .main>.col:first-child{opacity:.5;pointer-events:none}
  <label class="mute">scenario <select id="scenario"></select></label><label class="mute">seed <input id="seed" type="number" value="0" style="width:64px"></label><button id="reset" class="pri">reset session</button>
  <label class="mute"><input type="checkbox" id="reveal"> show answers (truth)</label>
  <label class="mute">theme <select id="theme"></select></label></div>
-<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on. The camera view, ion chambers and pin panel still show the SIMULATOR and are locked. The <b>control panels on the right</b> (stage, slits, lenses, camera stages) now move the REAL devices and show their REAL readbacks (green frame = ticked on the <a href="/devices" style="color:#fff;text-decoration:underline">Devices page</a>; faded = read-only or not ticked); every move updates the Devices page. The <b>Operator actions</b> card acts on the REAL devices: a <span style="background:#fff;color:var(--bad);border-radius:4px;padding:0 5px">red</span> button cannot run on the real beamline (click it to see why); the device scan and find pin / centre pin run for real, are checked before the first move, and save a checkpoint before and after (restore from the Devices page).</div>
+<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on. The <b>camera view is the real live camera</b> (read-only stream; the ion chambers and the pin-alignment panel still show the SIMULATOR and are locked). The <b>control panels on the right</b> (stage, slits, lenses, camera stages) now move the REAL devices and show their REAL readbacks (green frame = ticked on the <a href="/devices" style="color:#fff;text-decoration:underline">Devices page</a>; faded = read-only or not ticked); every move updates the Devices page. The <b>Operator actions</b> card acts on the REAL devices: a <span style="background:#fff;color:var(--bad);border-radius:4px;padding:0 5px">red</span> button cannot run on the real beamline (click it to see why); the device scan and find pin / centre pin run for real, are checked before the first move, and save a checkpoint before and after (restore from the Devices page).</div>
 
 <div class="card" id="rcbar"><span class="mono" id="rcmsg">REAL controls: reading the devices...</span> <button id="rcread" title="read every commandable motor now (GET only) and update the Devices page">read real values now</button> <a href="/devices">open Devices page</a></div>
 <div class="card" id="actcard"><h2>Operator actions (scans &amp; procedures) <span class="mute" style="text-transform:none;letter-spacing:0">- hover a button for what it does</span></h2>
@@ -81,7 +81,7 @@ html[data-real] .main>.col:first-child{opacity:.5;pointer-events:none}
   <svg class="plot" id="plot" viewBox="0 0 600 170" preserveAspectRatio="none" style="margin-top:5px;display:none"></svg><pre id="actout" style="margin-top:4px;max-height:140px"></pre></div>
 <div class="main">
  <div class="col">
-  <div class="card"><h2>Camera</h2>
+  <div class="card" id="camcard"><h2>Camera <span class="rlive">REAL live camera</span></h2>
    <div class="row"><label class="mute">Camera <select id="cam"></select></label><label class="mute">Sample stage <select id="stage"></select></label><label class="mute">bin <select id="bin"><option>1</option><option selected>2</option><option>4</option></select></label>
     <label class="mute"><input type="checkbox" id="live" checked> live</label><label class="mute"><input type="checkbox" id="auto" checked> auto contrast</label>
     <button id="snap">refresh</button><button id="ana" data-tip="Take a frame and report what an operator reads off it: beam present, footprint box, hotspot, 10-90 % edge widths, saturation.">analyse frame</button><button id="pinfit" data-tip="Live image analysis, no motor moves: finds the pin REGION in the camera frame (two long straight leaning edges + flat top) and measures its geometry inside that region; overlays the region, both flank lines (dashed orange = a flank that could not be measured), the virtual top corners, the pin axis and the lit window (dashed cyan). It re-analyses whenever the image is refreshed (turn on Live to follow the image continuously). Green = a trustworthy pin silhouette; orange = recognised but not reliable (clipped or unreliable edges). Click again to switch off.">▭ tomo-pin fit: off</button><button id="pa_quick" class="pri" data-tip="Start the pin -> rotation-axis alignment on the SIMULATED stage right now and watch it here: the pin rotates in the live image, the red line is the measured pin axis, the green dashed line the field-of-view centre. Details, plot and log are in the panel below (Pin -&gt; rotation axis).">▶ align pin to axis</button><span class="mono mute" id="camst"></span></div>
@@ -232,8 +232,8 @@ async function refresh(force){try{S=await api('/api/vbl/state'+($('reveal').chec
   renderState();if(force)loadFrame()}catch(e){$('camst').textContent=e.message}}
 let busy=false;
 function loadFrame(){if(busy||!S)return;busy=true;const cam=$('cam').value,t=Date.now();const im=$('frame');
- im.onload=()=>{busy=false;const c=S.cameras[cam];$('ov').textContent=`${cam}  ${c.cols}x${c.rows}  ${c.pixel_um} µm/px  bin ${$('bin').value}  z=${c.z_m} m`;$('camst').textContent=`${Date.now()-t} ms`;sizeCanvas();runBoxProfile();runProj();pinLive()};
- im.onerror=()=>{busy=false;$('camst').textContent='render failed'};
+ im.onload=()=>{busy=false;const c=S.cameras[cam];$('ov').textContent=isReal()?`REAL ${cam}  ${im.naturalWidth*$('bin').value}x${im.naturalHeight*$('bin').value}  bin ${$('bin').value}  live camera stream`:`${cam}  ${c.cols}x${c.rows}  ${c.pixel_um} µm/px  bin ${$('bin').value}  z=${c.z_m} m`;$('camst').textContent=`${Date.now()-t} ms`;sizeCanvas();runBoxProfile();runProj();pinLive()};
+ im.onerror=()=>{busy=false;fetch(im.src).then(r=>r.json()).then(j=>{$('camst').textContent='✗ '+(j.error||'frame failed')}).catch(()=>{$('camst').textContent='frame failed'})};
  im.src=`/api/vbl/frame?camera=${cam}&bin=${$('bin').value}&auto=${$('auto').checked?1:0}&_=${t}`}
 $('cam').onchange=()=>{PIN=null;buildCam();buildCamStage();pinMsg(PINON?'▶ analysing …':'');loadFrame()};$('stage').onchange=buildStage;$('bin').onchange=loadFrame;$('auto').onchange=loadFrame;$('snap').onclick=loadFrame;
 $('reveal').onchange=()=>refresh(false);

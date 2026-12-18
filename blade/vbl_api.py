@@ -126,7 +126,45 @@ def state_payload(session=store.DEFAULT, reveal=False):
         return out
 
 
+_REAL_LOCK = threading.Lock()                               # one PVA GET at a time on the shared channel
+
+
+def real_image(camera, bin_=2):
+    """REAL BEAMLINE mode: the latest frame of the real camera's PVA stream (ONE read-only GET, no waiting for new frames, camera settings untouched), block-mean binned.
+    Returns (float image, pixel_um of an UNBINNED pixel, raw dtype)."""
+    import numpy as np
+    from . import mode
+    inst = mode.real_instrument()
+    if camera not in inst.cams:
+        raise ValueError(f"camera '{camera}' is not a camera of the real beamline profile ({sorted(inst.cams)})")
+    with _REAL_LOCK:
+        _uid, raw = inst._grab(camera)
+    raw = np.asarray(raw)
+    img = raw.astype(np.float64)
+    if img.ndim == 3:                                            # colour / multi-plane stream: show the mean of the planes
+        img = img.mean(axis=-1 if img.shape[-1] <= 4 else 0)
+    b = max(1, int(bin_))
+    if b > 1:
+        H, W = (img.shape[0] // b) * b, (img.shape[1] // b) * b
+        img = img[:H, :W].reshape(H // b, b, W // b, b).mean((1, 3))
+    return img, float(inst.cams[camera].get("pixel_um") or 0.0), raw.dtype
+
+
+def _is_real():
+    from . import mode
+    return mode.is_real()
+
+
 def frame_png(camera, bin_=2, exposure=None, auto=True, session=store.DEFAULT):
+    if _is_real():
+        import numpy as np
+        img, _pix, dt = real_image(camera, bin_)
+        if auto:
+            u8 = imaging.to_u8(img)
+        else:                                                   # fixed window: the full range of the camera's data type
+            hi = float(np.iinfo(dt).max) if np.issubdtype(dt, np.integer) else max(float(img.max()), 1.0)
+            u8 = imaging.to_u8(img, lo=0.0, hi=hi)
+        return imaging.png_gray8(u8)
     with _LOCK:
         w = store.require(session)
         img = imaging.render(w, camera, exposure=exposure, bin_=bin_)
@@ -137,6 +175,22 @@ def frame_png(camera, bin_=2, exposure=None, auto=True, session=store.DEFAULT):
             exp = w.ctl(f"{camera}.exposure") if exposure is None else exposure
             u8 = imaging.to_u8(img, lo=cc["bg"], hi=cc["bg"] + 1.2 * cc["full"] * exp / 0.1)
         return imaging.png_gray8(u8)
+
+
+def _analysis_image(body, session):
+    """(float image, pixel_um of an UNBINNED pixel, bin) for projections / profile: the real camera in REAL mode, else the simulator."""
+    import numpy as np
+    cam = body.get("camera", "gh1")
+    b = int(body.get("bin", 2))
+    if _is_real():
+        from . import mode
+        img, _p, _dt = real_image(cam, b)
+        return img, float(mode.real_instrument().cams[cam].get("pixel_um") or 0.0), b, cam
+    with _LOCK:
+        w = store.require(session)
+        img = imaging.render(w, cam, bin_=b).astype(np.float64)
+        store.save(w, session)
+        return img, w.cams[cam]["pixel_um"], b, cam
 
 
 def apply_set(body, session=store.DEFAULT):
@@ -250,13 +304,7 @@ def projections(body, session=store.DEFAULT):
     box = {c0,c1,r0,r1 (pixel indices, end exclusive), cols (per column inside the box, summed over the box rows), rows (per row, summed over the box columns), total}.
     Sums are of the real rendered counts (not the 8-bit display)."""
     import numpy as np
-    with _LOCK:
-        w = store.require(session)
-        cam = body.get("camera", "gh1")
-        b = int(body.get("bin", 2))
-        img = imaging.render(w, cam, bin_=b).astype(np.float64)
-        store.save(w, session)
-        pix_um = w.cams[cam]["pixel_um"]
+    img, pix_um, b, cam = _analysis_image(body, session)
     H, W = img.shape
     out = {"camera": cam, "bin": b, "cols_n": W, "rows_n": H, "pixel_um": pix_um, "cols": img.sum(axis=0).tolist(), "rows": img.sum(axis=1).tolist()}
     if all(k in body for k in ("x0", "y0", "x1", "y1")):
@@ -294,13 +342,7 @@ def profile(body, session=store.DEFAULT):
     lie on the image (fractions), for the overlay."""
     import numpy as np
     from .analysis import profile as IP
-    with _LOCK:
-        w = store.require(session)
-        cam = body.get("camera", "gh1")
-        b = int(body.get("bin", 2))
-        img = imaging.render(w, cam, bin_=b).astype(np.float64)
-        store.save(w, session)
-        pix_um = w.cams[cam]["pixel_um"]
+    img, pix_um, b, cam = _analysis_image(body, session)
     H, W = img.shape
     d = "v" if body.get("direction", "h") == "v" else "h"
     xa, xb = sorted((float(body["x0"]), float(body["x1"])))

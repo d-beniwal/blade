@@ -91,4 +91,20 @@ assert abs(row["value"] - (before + 0.3)) < 0.01 and row.get("live"), row
 devices.clear_live()
 assert devices.live() == {}
 print("6 ok")
+
+# ---- 7: the camera view is the REAL camera stream in REAL mode (one read-only GET per request, no waiting for new frames)
+import urllib.request
+calls = []
+orig = inst._grab_fn
+inst._grab_fn = lambda cam: (calls.append(cam), orig(cam))[1]
+png = urllib.request.urlopen(base + "/api/vbl/frame?camera=gh1&bin=2&auto=1").read()
+assert png[:8] == b"\x89PNG\r\n\x1a\n" and calls == ["gh1"], (png[:8], calls)
+st, pr = call("/api/vbl/projections", {"camera": "gh1", "bin": 4}); assert st == 200 and pr["cols_n"] > 10 and calls == ["gh1", "gh1"], (st, str(pr)[:200])
+st, pf = call("/api/vbl/profile", {"camera": "gh1", "bin": 4, "x0": .2, "y0": .2, "x1": .6, "y1": .6, "direction": "h"}); assert st == 200 and pf["n"] > 3, str(pf)[:200]
+try:
+    urllib.request.urlopen(base + "/api/vbl/frame?camera=nope&bin=2")
+    raise SystemExit("unknown real camera accepted")
+except urllib.error.HTTPError as e:
+    assert e.code == 400 and b"not a camera" in e.read()
+print("7 ok (real camera frames)")
 print("PASS")
