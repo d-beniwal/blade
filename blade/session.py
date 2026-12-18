@@ -8,7 +8,7 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
-from .paths import RUNS_DIR
+from . import paths
 from . import config as cfg
 from .instrument.base import ReadOnlyError
 
@@ -17,18 +17,23 @@ SIM_BACKENDS = ("sim", "vbl")      # both are the virtual beamline: 'vbl' = the 
 
 def check_backend(backend):
     if backend == "epics":
-        raise ReadOnlyError("backend 'epics' is disabled: BLADE does not command the real beamline (read-only phase, user decision 2026-11-15). "
-                            "Use the read-only reader (blade.instrument.epics.EpicsReader / blade.loop.sync) to look at it.")
+        from . import mode
+        if not mode.is_real():
+            raise ReadOnlyError("backend 'epics' needs REAL BEAMLINE mode: blade.mode.set_mode('real', confirm='REAL BEAMLINE') (MCP: set_mode) after the pre-flight passes. "
+                                "The mode is SIMULATION by default and in every new process.")
+        return
     if backend not in SIM_BACKENDS:
-        raise ValueError(f"unknown backend '{backend}'; use one of {SIM_BACKENDS}")
+        raise ValueError(f"unknown backend '{backend}'; use one of {SIM_BACKENDS} or 'epics' (REAL BEAMLINE mode only)")
 
 
 def make_stage(backend, rid, state=None, seed=0, camera=None):
-    """The `PinStage` (blade/procedures/pin_alignment.py) of a simulated instrument for a run. The real beamline is not available here: BLADE may not command it
-    (user decision 2026-11-15); read it with blade/instrument/epics.py (EpicsReader) instead."""
+    """The `PinStage` (blade/procedures/pin_alignment.py) of a run's instrument: the simulator, or - backend 'epics', REAL BEAMLINE mode only - the armed real instrument."""
     check_backend(backend)
-    from .instrument.sim import SimInstrument
     from .procedures.pin_alignment import PinStage
+    if backend == "epics":
+        from . import mode
+        return PinStage(mode.real_instrument(), camera or (state or {}).get("camera"), state)
+    from .instrument.sim import SimInstrument
     session = "default" if backend == "vbl" else f"run-{rid}"
     inst = SimInstrument.session(session, seed=seed, scenario="ready_for_pin")
     return PinStage(inst, camera or (state or {}).get("camera"), state)
@@ -52,11 +57,11 @@ class Run:
         check_backend(backend)              # refuse before anything is created
         if camera and camera not in cfg.CAMERA_INFO:
             raise ValueError(f"unknown camera '{camera}'; choose from {sorted(cfg.CAMERA_INFO)}")
-        RUNS_DIR.mkdir(exist_ok=True)       # the only place this code creates directories: inside runs/
+        paths.runs_dir().mkdir(parents=True, exist_ok=True)       # the only place this code creates directories: inside runs/
         base = datetime.now().strftime("%Y%m%d-%H%M%S")
         rid, n = base, 0
         while True:                         # atomic claim; two runs in the same second get -1, -2, ...
-            d = RUNS_DIR / rid
+            d = paths.runs_dir() / rid
             try:
                 d.mkdir()
                 break
@@ -65,7 +70,7 @@ class Run:
                 rid = f"{base}-{n}"
         try:
             inst = make_stage(backend, rid, None, seed, camera)
-            if truth:                       # test hook: override entries of the simulator's hidden truth, e.g. {"pin": {"a_mm": -0.05}}
+            if truth and backend != "epics":                       # test hook: override entries of the simulator's hidden truth, e.g. {"pin": {"a_mm": -0.05}}
                 inst.inst.world.s["truth"].update(truth)
                 inst.inst._post()
         except Exception:
@@ -74,15 +79,15 @@ class Run:
         (d / "frames").mkdir()
         (d / "state.json").write_text(json.dumps({"profile": cfg.PROFILE, "station": cfg.STATION, "backend": backend, "inst": inst.get_state(), "calibration": {},
                                                   "last_fit": None, "n_frames": 0, "status": "running"}))
-        (RUNS_DIR / "CURRENT").write_text(rid)
+        (paths.runs_dir() / "CURRENT").write_text(rid)
         run = cls(d)
         run.log("run_started", f"Run {rid} started (profile {cfg.PROFILE}, station {cfg.STATION}, backend: {backend})", {"backend": backend, "profile": cfg.PROFILE, "station": cfg.STATION})
         return run
 
     @classmethod
     def current(cls, run_id=None):
-        rid = run_id or (RUNS_DIR / "CURRENT").read_text().strip()
-        return cls(RUNS_DIR / rid)
+        rid = run_id or (paths.runs_dir() / "CURRENT").read_text().strip()
+        return cls(paths.runs_dir() / rid)
 
     def save(self):
         self.state["inst"] = self.inst.get_state()

@@ -41,7 +41,8 @@ def profile_list():
         tid = p.get("twin")
         out.append({"name": n, "beamline": p.get("beamline", n), "description": p.get("description", ""), "twin": tid if _twin_exists(tid) else None,
                     "twin_declared": tid})
-    return {"default": paths.DEFAULT_PROFILE, "profiles": out}
+    from . import beamline
+    return {"default": beamline.current_id(), "active": beamline.current_id(), "profiles": out}
 
 
 def photo_file(tid, photo_id_or_file):

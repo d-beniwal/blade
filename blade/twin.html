@@ -201,10 +201,9 @@ async function init(){
  const th=$('theme');th.innerHTML=THEMES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');th.value=themeChoice;th.onchange=()=>setTheme(th.value);
  const L=await j('/api/profiles');const s=$('prof');
  s.innerHTML=L.profiles.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}${p.twin?'':'  (no twin)'}</option>`).join('');
- let want=new URLSearchParams(location.search).get('profile');
- if(!want){try{want=localStorage.getItem('blade.twin.profile')}catch(e){}}
+ let want=L.active||L.default;                       // the twin viewer follows the ONE global beamline selection (left ribbon); this box only shows it
  if(!L.profiles.some(p=>p.name===want))want=L.default;
- s.value=want;s.onchange=()=>{sel=null;load(s.value)};
+ s.value=want;s.disabled=true;s.title='Follows the global beamline selection in the left ribbon';s.onchange=null;
  load(want);
 }
 async function load(name){

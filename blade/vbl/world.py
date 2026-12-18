@@ -24,19 +24,29 @@ from scipy.special import erf
 from .. import paths
 from ..physics import core as pcore, undulator as pund, lens as plens
 
-TWIN = "1-ID"
 SQ2 = math.sqrt(2.0)
 
 
-@lru_cache(maxsize=4)
-def load_sim(twin=TWIN):
+def active_twin():
+    """Twin id of the ACTIVE beamline (blade/beamline.py). Every `twin=None` default in this module means this, resolved at call time."""
+    from .. import beamline
+    return beamline.twin()
+
+
+def load_sim(twin=None):
+    return _load_sim(twin or active_twin())
+
+
+@lru_cache(maxsize=8)
+def _load_sim(twin):
     return json.loads((paths.TWINS_DIR / twin / "sim.json").read_text())
 
 
 def _profile_cameras():
     """Camera pixel sizes come from the profile (the one place BLADE keeps them)."""
     from .. import twin_api
-    return twin_api.read_profile("s1id")["cameras"]
+    from .. import beamline
+    return twin_api.read_profile(beamline.current_id())["cameras"]
 
 
 def stable_seed(*parts):
@@ -61,7 +71,8 @@ class VirtualBeamline:
     name = "vbl"
 
     # ------------------------------------------------------------------------------------------------------------------------------ setup
-    def __init__(self, state=None, seed=0, scenario="startup", twin=TWIN):
+    def __init__(self, state=None, seed=0, scenario="startup", twin=None):
+        twin = twin or active_twin()
         self.twin = twin
         self.sim = load_sim(twin)
         self.z = {k: v for k, v in self.sim["z_m"].items() if not k.startswith("_")}
@@ -668,9 +679,13 @@ class VirtualBeamline:
         return readiness(self)
 
 
-@lru_cache(maxsize=4)
-def control_specs(twin=TWIN):
-    """{control name: (lo, hi, unit, description)} for every settable control."""
+def control_specs(twin=None):
+    """{control name: (lo, hi, unit, description)} for every settable control of the active beamline's simulator."""
+    return _control_specs(twin or active_twin())
+
+
+@lru_cache(maxsize=8)
+def _control_specs(twin):
     sim = load_sim(twin)
     sp = {"ring.current": (0.0, 220.0, "mA", "ring current"), "und.gap": (sim["undulator"]["gap_limits_mm"][0], sim["undulator"]["gap_limits_mm"][1], "mm", "undulator gap (open before scanning: hysteresis)"),
           "steer.xp": (-60.0, 60.0, "urad", "horizontal beam steering (angle)"), "steer.yp": (-60.0, 60.0, "urad", "vertical beam steering (angle)"),
@@ -704,3 +719,16 @@ def control_specs(twin=TWIN):
                "samE.aerox": (-8.585, 8.497, "mm", "Aero X base: moves the whole rotation axis"), "samE.rx": (-10.0, 10.0, "deg", "tilt Rx"),
                "samE.rz": (-8.1, 8.1, "deg", "tilt Rz")})
     return sp
+
+
+def refresh_for_beamline():
+    """Beamline switch hook: the camera list follows the active beamline's simulator model (in place: other modules hold a reference to this list)."""
+    try:
+        sim = load_sim(active_twin())
+    except OSError:
+        return                                  # this beamline has no simulator model (beamline.info().has_simulator is False): leave the list; simulator features are reported unavailable
+    CAMERAS[:] = [k for k in sim["cameras"] if not k.startswith("_")]
+
+
+from .. import beamline as _beamline            # noqa: E402  (bottom: the hook needs the functions above)
+_beamline.on_switch(refresh_for_beamline)

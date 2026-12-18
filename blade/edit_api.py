@@ -119,7 +119,8 @@ def apply_edit(body):
     new_text = body.get("new")
     if not isinstance(new_text, str):
         raise EditError("'new' must be the text entered by the user")
-    tid = body.get("twin") or "1-ID"
+    from . import beamline
+    tid = body.get("twin") or beamline.twin()
     tdir = paths.TWINS_DIR / tid
     if not (tdir / "beamline.json").is_file():
         raise EditError(f"unknown twin '{tid}'")
@@ -152,7 +153,7 @@ def apply_edit(body):
         kind = next((k for rx, k in PROFILE_PATHS if rx.match(path)), None)
         if kind is None:
             raise EditError(f"'{path}' is not an editable profile field")
-        pname = body.get("profile") or "s1id"
+        pname = body.get("profile") or beamline.current_id()
         f = cfg.profile_dir(pname) / "default_config.json"
         orig = f.read_text()
         d = json.loads(orig)

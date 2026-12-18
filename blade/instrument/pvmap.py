@@ -13,6 +13,14 @@ from .. import paths
 from .readonly import validate_pv
 
 
+def _twin(twin):
+    """`None` means the ACTIVE beamline's twin (blade/beamline.py) - resolved on every call, so a beamline switch is picked up."""
+    if twin:
+        return twin
+    from .. import beamline
+    return beamline.twin()
+
+
 @dataclass(frozen=True)
 class Entry:
     control: str
@@ -72,8 +80,12 @@ def _read(twin, name):
     return json.loads((paths.TWINS_DIR / twin / name).read_text())
 
 
-@lru_cache(maxsize=4)
-def load_controls(twin="1-ID"):
+def load_controls(twin=None):
+    return _load_controls(_twin(twin))
+
+
+@lru_cache(maxsize=8)
+def _load_controls(twin):
     doc = _read(twin, "control_pv_map.json")
     out = {}
     for name, e in doc["controls"].items():
@@ -82,8 +94,12 @@ def load_controls(twin="1-ID"):
     return out
 
 
-@lru_cache(maxsize=4)
-def load_ics(twin="1-ID"):
+def load_ics(twin=None):
+    return _load_ics(_twin(twin))
+
+
+@lru_cache(maxsize=8)
+def _load_ics(twin):
     """{ic id: IcChannel} for every ion chamber that has a read-out on the displays (icE12 has none, flagged in the twin)."""
     els = _read(twin, "pv_map.json")["elements"]
     out = {}
@@ -94,8 +110,9 @@ def load_ics(twin="1-ID"):
     return out
 
 
-def coverage(twin="1-ID", control_names=None):
+def coverage(twin=None, control_names=None):
     """What the sync can and cannot see: usable / listed-but-unverified / missing controls, and the ICs."""
+    twin = _twin(twin)
     ctl = load_controls(twin)
     names = list(control_names) if control_names is not None else None
     usable = sorted(n for n, e in ctl.items() if e.usable)

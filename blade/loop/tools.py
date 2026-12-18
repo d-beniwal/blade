@@ -1,8 +1,9 @@
-"""Loop tools for the MCP server. NOTHING here commands the real beamline: `loop_real_snapshot` performs channel-access GETs only (blade/instrument/readonly.py),
-everything else works on files or on simulators. Read playbooks/loop.md first (resource blade://playbook/loop)."""
+"""Loop tools for the MCP server. NOTHING here commands the real beamline: `loop_real_snapshot` performs channel-access GETs only (in REAL BEAMLINE mode through the armed
+instrument's read path, otherwise through blade/instrument/readonly.py), everything else works on files or on simulators. Read playbooks/loop.md first (resource blade://playbook/loop)."""
 import json
 from pathlib import Path
-from ..paths import ROOT, RUNS_DIR
+from .. import paths
+from ..paths import ROOT
 from ..registry import tool, playbook
 from ..instrument import pvmap
 from ..instrument.sim import SimInstrument
@@ -14,16 +15,17 @@ PROCEDURES = {"tune_energy_flux": P.tune_energy_flux, "gap_scan": P.gap_scan, "t
 
 
 def _dir(sub):
-    d = RUNS_DIR / "loop" / sub
+    d = paths.runs_dir() / "loop" / sub
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
 @tool("loop", needs_run=False)
-def loop_status(twin: str = "1-ID") -> dict:
+def loop_status(twin: str | None = None) -> dict:
     """What the read-only sync can see: the control<->PV mapping (only 'verified' entries with numeric scale+offset feed the simulator), the ion chambers with a
     scaler channel, and the safety statement. Call first."""
-    return {"read_only": True, "writes_to_real_beamline": "none exist in BLADE (user decision 2026-11-15)", "coverage": pvmap.coverage(twin),
+    from .. import mode
+    return {"read_only": True, "mode": mode.status(), "note": "these loop tools only READ and PROPOSE, in either mode; commands to the real beamline exist only in REAL BEAMLINE mode (set_mode) and only for the 5 station motors", "beamline": __import__("blade.beamline", fromlist=["x"]).status()["current"], "coverage": pvmap.coverage(twin),
             "how_to_verify": "compare one live readback with the panel, then edit beamline_twins/<bl>/control_pv_map.json (status, scale, offset, note) and add the evidence to verify.json"}
 
 
@@ -32,8 +34,12 @@ def loop_real_snapshot(camera: str | None = None, backend: str = "auto") -> dict
     """READ-ONLY snapshot of the real beamline: channel-access GETs of every mapped PV and ion-chamber channel (+ one camera frame if `camera` is given). Saves it under
     runs/loop/snapshots/ and returns the summary (what was usable, what is unmapped and why). Needs pyepics or the EPICS `caget` and the beamline network. Use only
     when the user is on the beamline network and wants a read."""
-    from ..instrument.epics import EpicsReader
-    inst = EpicsReader(backend=backend)
+    from .. import mode
+    if mode.is_real():
+        inst = mode.real_instrument()                        # already connected; a second reader would also be fine now but is not needed
+    else:
+        from ..instrument.epics import EpicsReader
+        inst = EpicsReader(backend=backend)
     snap = S.take(inst, camera=camera, frame_dir=_dir("frames") if camera else None)
     f = S.save(snap, _dir("snapshots") / f"snapshot_{snap.utc.replace(':', '')}.json")
     return {"saved": f.name, "utc": snap.utc, "n_controls_usable": len(snap.controls), "unmapped": snap.unmapped, "ics_kHz_raw": snap.ics_kHz, "frame": snap.frame}
@@ -94,3 +100,41 @@ def loop_mapping_evidence(probe_csv: str) -> dict:
     if not p.is_file():
         raise ValueError(f"{probe_csv}: no such file")
     return {"evidence": mapcheck.limits_evidence(mapcheck.read_probe_csv(p))}
+
+
+@tool("loop", needs_run=False)
+def devices_sync(note: str = "") -> dict:
+    """REAL BEAMLINE mode only (GET-only reads): read EVERY device of the active beamline (motors with velocities, soft/dial limits and limit switches, scaler channels, camera
+    identities, PSS state) and store a NEW snapshot in the beamline's local device cache. Older snapshots stay; BLADE uses the latest by default (devices_use pins another)."""
+    from .. import devices
+    return devices.sync_real(note=note)
+
+
+@tool("loop", needs_run=False)
+def devices_list_snapshots() -> dict:
+    """Device snapshots of the active beamline (newest first), which one BLADE uses (`active`) and whether it is pinned."""
+    from .. import devices
+    return {"snapshots": devices.list_snapshots(), "active": devices.active_name(), "pinned": devices.pinned()}
+
+
+@tool("loop", needs_run=False)
+def devices_get(snapshot: str | None = None, category: str | None = None, full: bool = False) -> dict:
+    """The device tree of a snapshot (default: the active one): current readbacks per device, grouped by category. full=True adds the stored metadata (velocities, limits, ...) and
+    raw field texts. category: one of sample, slits, optics, mono, atten, ion, detectors, shutters, other."""
+    from .. import devices
+    doc = devices.load(snapshot)
+    if doc is None:
+        return {"snapshot": None, "note": "nothing synced yet: switch to REAL BEAMLINE mode and call devices_sync"}
+    if full:
+        cats = [c for c in doc["categories"] if category in (None, c["id"])]
+    else:
+        cats = [c for c in devices.display(doc) if category in (None, c["id"])]
+    return {"snapshot": doc["name"], "utc": doc["utc"], "summary": doc["summary"], "categories": cats}
+
+
+@tool("loop", needs_run=False)
+def devices_use(snapshot: str | None = None) -> dict:
+    """Make BLADE use an older device snapshot (name from devices_list_snapshots); snapshot=None goes back to following the latest sync. Nothing is deleted."""
+    from .. import devices
+    return devices.use(snapshot)
+

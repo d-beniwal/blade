@@ -113,6 +113,67 @@ class _Look:
         return int(self.rows.max() - self.rows.min() + 1)
 
 
+def _is_tip(L, r):
+    """A narrow silhouette, wholly inside the half-maximum window and away from its top edge, with lit pixels above it: the pin tip (not the chuck, not a clipped shaft)."""
+    if r["f"] <= THR_FRAC:
+        return False
+    top_margin = (r["top_row"] - L.core_r0) / L.core_h
+    inside_x = r["x_min"] > L.core_c0 and r["x_max"] < L.core_c0 + L.core_w
+    return bool(r["top_width"] < 0.5 * L.core_w and inside_x and top_margin >= 0.1 and r["f"] < 0.5 and r["lit_above"] > 0.8)
+
+
+def _tip_raster(inst, L, p, pri, y0, x0, x_lim, y_lim, log, budget=250):
+    """Bare-tip search for when the chuck trick has nothing to work with: rings of samE.y around the starting y (nearest first), at each y the aero X values within the prior
+    half width of the prior centre AND of the starting aero X (nearest to the start first). Steps are half the window so the tip cannot slip between looks.
+    Leaves the stage at the first position that shows a whole tip; returns (y, aerox) or None."""
+    win_v, win_h = L.core_h * p, L.core_w * p
+    sy, sx = max(0.5 * win_v, 0.1), max(0.5 * win_h, 0.1)
+    half = pri["aerox_prior_halfwidth_mm"]
+    xs = {round(float(x), 6) for c in (pri["aerox_prior_mm"], x0) for x in np.arange(c - half, c + half + 1e-9, sx)}
+    xs = sorted((x for x in xs if x_lim[0] <= x <= x_lim[1]), key=lambda x: abs(x - x0))
+    n_ring = int(math.ceil(max(y0 - y_lim[0], y_lim[1] - y0) / sy)) + 1
+    ys = [y0] + [y for k in range(1, n_ring + 1) for y in (y0 + k * sy, y0 - k * sy)]
+    ys = [y for y in ys if y_lim[0] <= y <= y_lim[1]]
+    n0 = L.frames
+    for y in ys:
+        inst.set("samE.y", float(y))
+        for x in xs:
+            inst.set("samE.aerox", float(x))
+            r = L.shot()
+            if _is_tip(L, r):
+                log.append({"step": "tip raster", "samE.y": round(y, 3), "samE.aerox": round(x, 3), "frames": L.frames - n0,
+                            "meaning": "no chuck in reach: a bare tip search around the starting position"})
+                return y, x
+            if L.frames - n0 >= budget:
+                return None
+    return None
+
+
+def _polish(inst, L, p, sE, ref, x_lim, log):
+    xs_lo, xs_hi = x_lim
+    # lateral polish: the tip's offset from the window centre, undone with aero X (static sign/scale `col_per_base`: mm of image shift per mm of aero X)
+    kb = float(sE["col_per_base"])
+    lit_c = L.core_c0 + 0.5 * L.core_w
+    for _ in range(2):
+        r = L.shot()
+        if r["f"] <= THR_FRAC:
+            break
+        dx_mm = (r["top_centre_col"] - lit_c) * p
+        if abs(dx_mm) < 0.04:
+            break
+        inst.set("samE.aerox", float(np.clip(inst.ctl("samE.aerox") - dx_mm / kb, xs_lo, xs_hi)))
+    r = L.shot()
+    if r["f"] <= THR_FRAC or r["f"] >= 0.5 or r["lit_above"] < 0.8 or r["top_row"] < L.core_r0 + 0.05 * L.core_h:
+        return {"found": False, "reason": "the tip left the window during the lateral polish", "frames": L.frames, "log": log}
+    cx = r["top_centre_col"]
+    tip_px = {"x": float(cx), "y": float(r["top_row"]), "frame_shape": list(ref.shape)}
+    off_mm = (cx - lit_c) * p
+    log.append({"step": "fine y scan + lateral polish", "samE.y": round(inst.ctl("samE.y"), 3), "tip_offset_from_window_centre_mm": round(off_mm, 3)})
+    return {"found": True, "controls": {"samE.y": inst.ctl("samE.y"), "samE.aerox": inst.ctl("samE.aerox")}, "tip_px_bin4": tip_px, "tip_offset_from_window_centre_mm": off_mm,
+            "frames": L.frames, "log": log}
+
+
+
 @accepts_world
 def find_pin(inst, cam="gh1", max_frames=120):
     """Execute the search (writable instrument only). Returns {found, controls: {samE.y, samE.aerox}, tip_px, frames, log}. Leaves the stage at the best position."""
@@ -123,6 +184,7 @@ def find_pin(inst, cam="gh1", max_frames=120):
     yl, yh = inst.spec("samE.y")[:2]
     x0 = float(np.clip(pri["aerox_prior_mm"], xs_lo, xs_hi))
     park = sE["pin"]["park_aerox_mm"]
+    y_start, x_start = float(inst.ctl("samE.y")), float(inst.ctl("samE.aerox"))      # where the user left the stage: the fallback raster starts here
     # 1. clear-beam reference
     inst.set("samE.aerox", float(np.clip(x0 + park, xs_lo, xs_hi)))
     ref = inst.frame(cam, bin_=BIN).astype(np.float32)
@@ -147,7 +209,13 @@ def find_pin(inst, cam="gh1", max_frames=120):
         if L.frames > max_frames:
             break
     if hit is None:
-        return {"found": False, "reason": "nothing shadowed the window over the whole samE.y range at the prior aero X", "frames": L.frames, "log": log}
+        # No chuck seen at the prior aero X (the chuck is out of reach above y_max - protrusion, or the axis is farther than chuck radius + window from the prior):
+        # fall back to a bare-tip raster that starts at the position the stage was left in and spreads outwards.
+        tip = _tip_raster(inst, L, p, pri, y_start, x_start, (xs_lo, xs_hi), (yl, yh), log)
+        if tip is None:
+            return {"found": False, "reason": "no chuck shadow over the whole samE.y range at the prior aero X, and the tip raster (around the starting position, aero X prior +- half width) saw no tip",
+                    "frames": L.frames, "log": log}
+        return _polish(inst, L, p, sE, ref, (xs_lo, xs_hi), log)
     lo, hi, r = max(hit[0] - step_c, yl), hit[0], hit[1]
     while hi - lo > 0.5 * win_v_mm:
         mid = 0.5 * (lo + hi)
@@ -201,23 +269,4 @@ def find_pin(inst, cam="gh1", max_frames=120):
         return {"found": False, "reason": "no narrow tip fully inside the lit window while lowering the stage", "frames": L.frames, "log": log}
     _, v, r = best
     inst.set("samE.y", float(v))
-    # lateral polish: the tip's offset from the window centre, undone with aero X (static sign/scale `col_per_base`: mm of image shift per mm of aero X)
-    kb = float(sE["col_per_base"])
-    lit_c = L.core_c0 + 0.5 * L.core_w
-    for _ in range(2):
-        r = L.shot()
-        if r["f"] <= THR_FRAC:
-            break
-        dx_mm = (r["top_centre_col"] - lit_c) * p
-        if abs(dx_mm) < 0.04:
-            break
-        inst.set("samE.aerox", float(np.clip(inst.ctl("samE.aerox") - dx_mm / kb, xs_lo, xs_hi)))
-    r = L.shot()
-    if r["f"] <= THR_FRAC or r["f"] >= 0.5 or r["lit_above"] < 0.8 or r["top_row"] < L.core_r0 + 0.05 * L.core_h:
-        return {"found": False, "reason": "the tip left the window during the lateral polish", "frames": L.frames, "log": log}
-    cx = r["top_centre_col"]
-    tip_px = {"x": float(cx), "y": float(r["top_row"]), "frame_shape": list(ref.shape)}
-    off_mm = (cx - lit_c) * p
-    log.append({"step": "fine y scan + lateral polish", "samE.y": round(inst.ctl("samE.y"), 3), "tip_offset_from_window_centre_mm": round(off_mm, 3)})
-    return {"found": True, "controls": {"samE.y": inst.ctl("samE.y"), "samE.aerox": inst.ctl("samE.aerox")}, "tip_px_bin4": tip_px, "tip_offset_from_window_centre_mm": off_mm,
-            "frames": L.frames, "log": log}
+    return _polish(inst, L, p, sE, ref, (xs_lo, xs_hi), log)

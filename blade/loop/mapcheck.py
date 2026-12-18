@@ -20,8 +20,10 @@ def read_probe_csv(path):
     return vals
 
 
-def limits_evidence(probe_values, twin="1-ID", rel_tol=2e-3):
+def limits_evidence(probe_values, twin=None, rel_tol=2e-3):
     """[{control, pv, real_limits, sim_limits, candidates:[{scale, offset, evidence}], ...}] for every listed mapping entry that has both limits in the probe."""
+    from .. import beamline
+    twin = twin or beamline.twin()
     specs = control_specs(twin)
     out = []
     for name, e in pvmap.load_controls(twin).items():

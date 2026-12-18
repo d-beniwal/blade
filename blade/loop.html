@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BLADE virtual beamline - physics models</title>
+<title>BLADE devices</title>
 <script>(function(){var t='auto';try{t=localStorage.getItem('blade.theme')||'auto'}catch(e){}var r=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',r)})()</script>
 <style>
 :root,:root[data-theme=light]{color-scheme:light;--bg:#f4f5f8;--panel:#fff;--ink:#1b2330;--mute:#677386;--line:#dde2ea;--ok:#168a4a;--okbg:#e4f5ea;--bad:#c0352b;--warn:#a96a08;--warnbg:#fdf1dc;--acc:#2160c4;--accbg:#e6eefb;--agent:#6b3fa0;--mono:ui-monospace,Menlo,Consolas,monospace;--img:#000}
@@ -26,20 +26,39 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:8px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px}.kv dt{color:var(--mute)}.kv dd{margin:0;font-family:var(--mono)}
 .bad{color:var(--bad)}.good{color:var(--ok)}
+details.cat{border:1px solid var(--line);border-radius:7px;margin:0 0 6px}details.cat>summary{cursor:pointer;padding:4px 9px;font-weight:700;background:var(--bg);border-radius:7px}
+details.cat[open]>summary{border-bottom:1px solid var(--line);border-radius:7px 7px 0 0}details.cat .tbl{margin:0}
+.st.s-ok{color:var(--ok);background:var(--okbg)}.st.s-partial{color:var(--warn);background:var(--warnbg)}.st.s-no_response,.st.s-error{color:var(--bad)}.st.s-listed,.st.s-not_synced{color:var(--mute)}
+.val{font-weight:700;text-align:right}.cmd{color:var(--warn);font-size:10px}
 </style></head><body>
 <div class="wrap">
-<div class="card top"><h1>BLADE <span class="mute">/ sync &amp; loop</span></h1><span class="pill" style="background:var(--okbg);color:var(--ok)" title="no write path exists in BLADE">READ-ONLY</span>
+<div class="card top"><h1>BLADE <span class="mute">/ devices</span></h1><span class="pill" id="modepill" style="background:var(--warnbg);color:var(--warn)" title="beamline mode (switch in the left ribbon)">SIMULATION</span>
  <span class="sp"></span><label class="mute">theme <select id="theme"></select></label></div>
-<div class="banner">BLADE reads the beamline and proposes; it cannot command it. Real values enter the simulator only through verified PV mappings - nothing is guessed.</div>
+<div class="card" id="devcard"><h2>Devices <span class="pill" id="dpill">not synced</span> <span class="mono mute" id="dcount"></span></h2>
+ <div class="row"><button id="dsync" disabled title="reads every device of the active beamline (GET only) and stores a new snapshot in this beamline's local cache">Sync devices</button>
+  <label class="mute">snapshot <select id="dsnap" title="every sync is kept; BLADE uses the latest unless you pin an older one"></select></label>
+  <button id="duse" disabled title="BLADE uses this snapshot instead of the latest">Use this one</button><button id="dlatest" disabled title="BLADE follows the newest sync again">Follow latest</button>
+  <a id="draw" class="mono" href="#" target="_blank" rel="noopener" title="the stored snapshot incl. all metadata (velocities, limits, ...)">json</a>
+  <input id="dfilter" placeholder="filter devices / PVs" style="width:170px"><span class="mute" id="dstatus"></span></div>
+ <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. The table shows readbacks only. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
+ <div id="dtree"></div></div>
+<details id="loopdet" class="card"><summary style="cursor:pointer;font-weight:700">Sync &amp; Loop - bring the simulator in line with the beamline and propose changes</summary>
+<div class="banner" id="banner">The loop only READS the beamline and PROPOSES - in either mode. Real values enter the simulator only through verified PV mappings - nothing is guessed.</div>
 <div class="card"><h2>The loop</h2><div>read PVs (+1 frame) &rarr; <b>sync</b> the simulator &rarr; <b>estimate</b> hidden offsets from scans/frames &rarr; <b>propose</b> by running a procedure on a copy &rarr; a person applies &rarr; read again. Playbook: <span class="mono">playbooks/loop.md</span>.</div></div>
 <div class="grid2">
  <div class="card"><h2>Control &harr; PV mapping <span class="mono mute" id="mcount"></span></h2><div class="mute" style="margin-bottom:4px">Only <b>verified</b> entries with a numeric scale and offset are used (sim = scale &times; raw + offset). Edit <span class="mono">beamline_twins/&lt;bl&gt;/control_pv_map.json</span> after confirming a live readback.</div><div id="map"></div></div>
  <div class="card"><h2>Ion chambers (display ground truth) <span class="mono mute" id="icount"></span></h2><div id="ics"></div><h2 style="margin-top:8px">Saved snapshots</h2><div id="snaps" class="mute">none</div></div>
 </div>
+<div class="card" id="realcard"><h2>Real beamline - read the devices now <span class="pill" id="realpill" style="background:var(--warnbg);color:var(--warn)">needs REAL BEAMLINE mode</span></h2>
+ <div class="row"><button id="rread">Read now &amp; sync model</button><label><input type="checkbox" id="rauto"> refresh every <input id="rsec" type="number" value="15" min="5" max="600" style="width:56px"> s</label>
+  <label title="also capture one camera frame (the camera is not touched; waits for a fresh frame)"><input type="checkbox" id="rcam"> frame of <select id="rcamsel"><option>gh1</option><option>pg1</option><option>pg5</option><option>retiga2</option></select></label>
+  <button id="rprop" disabled>Propose from this read (tune_energy_flux)</button><span class="mute" id="rstatus">Reads every mapped PV and ion chamber (GET only), saves a snapshot, syncs a model simulator and compares. Nothing is written to the beamline.</span></div>
+ <div id="rout" style="margin-top:8px"></div><div id="rprop_out" style="margin-top:8px"></div></div>
 <div class="card"><h2>Dry run on a stand-in beamline <span class="pill sim" style="background:var(--warnbg);color:var(--warn);border-color:transparent">SIMULATION</span></h2>
  <div class="row"><label>stand-in seed <input id="seed" type="number" value="21" style="width:70px"></label><label>turns <input id="iters" type="number" value="2" min="1" max="4" style="width:50px"></label>
   <button id="go">Run the loop</button><span class="mute" id="status">a simulator with its own hidden truth plays the real beamline; the model starts knowing none of it</span></div>
  <div id="dry" style="margin-top:8px"></div></div>
+</details>
 </div>
 <script>
 const $=id=>document.getElementById(id),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -72,4 +91,59 @@ $('go').onclick=async()=>{$('status').textContent='running (about 10-20 s)...';$
  try{const r=await fetch('/api/loop/dryrun',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seed:+$('seed').value,iterations:+$('iters').value})});const D=await r.json();
   if(D.error)throw new Error(D.error);renderDry(D);$('status').textContent='done'}catch(e){$('status').textContent='error: '+e.message}$('go').disabled=false};
 load();
+// ---- mode + real read (the switch itself lives in the left ribbon: blade/nav.py) ----
+let MODE={mode:'SIMULATION'},rbusy=false,rtimer=null;
+function paintMode(m){MODE=m;const real=m.mode==='REAL BEAMLINE',p=$('modepill');p.textContent=m.mode;p.style.background=real?'var(--bad)':'var(--warnbg)';p.style.color=real?'#fff':'var(--warn)';
+ const rp=$('realpill');rp.textContent=real?'REAL BEAMLINE - live':'needs REAL BEAMLINE mode';rp.style.background=real?'var(--okbg)':'var(--warnbg)';rp.style.color=real?'var(--ok)':'var(--warn)';
+ $('rread').disabled=!real;if(!real){stopAuto();$('rauto').checked=false}
+ $('banner').textContent=real?'REAL BEAMLINE mode: this page reads the real devices to get the latest information; it still only PROPOSES here (nothing on this page commands the beamline).':'The loop only READS the beamline and PROPOSES - in either mode. Real values enter the simulator only through verified PV mappings - nothing is guessed.'}
+window.addEventListener('blade-mode',e=>paintMode(e.detail));
+const H={'Content-Type':'application/json','X-Blade-Edit':'1'};
+async function rpost(u,b){const r=await fetch(u,{method:'POST',headers:H,body:JSON.stringify(b||{})});const j=await r.json();if(j.error)throw new Error(j.error);return j}
+function renderRead(R){
+ const sy=R.sync||{},cp=R.compare||{};
+ let h=`<div class="mono mute">read ${esc(R.utc)} - saved as ${esc(R.saved)} - ${R.n_usable} controls usable, ${Object.keys(R.unmapped||{}).length} not usable${R.frame?', frame '+esc(R.frame.camera)+' '+esc(R.frame.shape.join('x')):''}</div>`;
+ h+='<div class="grid2"><div><h2>Mapped controls: real vs model</h2><table class="tbl"><tr><th>control</th><th>PV</th><th>raw</th><th>sim coords</th><th>model</th><th>status</th></tr>'+
+  (R.rows||[]).map(r=>`<tr><td>${esc(r.control)}</td><td>${esc(r.pv)}</td><td>${f(r.raw)}</td><td>${f(r.sim)}</td><td>${f(r.model)}</td><td>${r.usable?'<span class="st s-verified">synced</span>':'<span class="st s-unverified" title="'+esc(r.mapping)+'">raw only</span>'}${r.status!=='ok'?' <span class="bad">'+esc(r.status)+'</span>':''}</td></tr>`).join('')+'</table></div>';
+ h+='<div><h2>Ion chambers (raw kHz, gain not removed)</h2><table class="tbl"><tr><th>IC</th><th>kHz</th><th>real/ref</th><th>model/ref</th><th></th></tr>'+
+  Object.keys(R.ics_kHz||{}).map(k=>{const c=(cp.ics||{})[k];return `<tr><td>${esc(k)}</td><td>${f(R.ics_kHz[k],2)}</td><td>${c?f(c.real_over_ref,3):''}</td><td>${c?f(c.model_over_ref,3):''}</td><td>${c?(c.agree?'<span class="good">agree</span>':'<span class="bad">differ</span>'):''}</td></tr>`}).join('')+'</table>'+
+  `<dl class="kv" style="margin-top:6px"><dt>synced to model</dt><dd>${(sy.assigned||[]).length} controls</dd><dt>skipped</dt><dd>${esc(JSON.stringify(sy.skipped||{}))}</dd><dt>assumptions</dt><dd>${esc((sy.assumptions||[]).join('; '))}</dd><dt>control drift</dt><dd>${esc(JSON.stringify(cp.controls||{}))}</dd></dl></div></div>`;
+ $('rout').innerHTML=h;$('rprop').disabled=false}
+async function readNow(){if(rbusy)return;rbusy=true;$('rread').disabled=true;$('rstatus').textContent='reading the real devices...';
+ try{const R=await rpost('/api/loop/read',{camera:$('rcam').checked?$('rcamsel').value:null});if(R.busy){$('rstatus').textContent=R.note}else{renderRead(R);$('rstatus').textContent='read OK '+new Date().toLocaleTimeString();load()}}
+ catch(e){$('rstatus').textContent='error: '+e.message}rbusy=false;$('rread').disabled=MODE.mode!=='REAL BEAMLINE'}
+function stopAuto(){if(rtimer){clearInterval(rtimer);rtimer=null}}
+$('rread').onclick=readNow;
+$('rauto').onchange=()=>{stopAuto();if($('rauto').checked&&MODE.mode==='REAL BEAMLINE'){readNow();rtimer=setInterval(readNow,Math.max(5,+$('rsec').value||15)*1000)}};
+$('rprop').onclick=async()=>{$('rstatus').textContent='running the procedure on a copy...';try{const P=await rpost('/api/loop/propose',{});const p=P.proposal;
+ $('rprop_out').innerHTML='<h2>Proposal (data only - a person applies it)</h2>'+(p&&p.changes&&p.changes.length?'<table class="tbl"><tr><th>control</th><th>from</th><th>to</th><th>unit</th><th>real panel value</th></tr>'+p.changes.map(c=>`<tr><td>${esc(c.control)}</td><td>${f(c.before)}</td><td>${f(c.after)}</td><td>${esc(c.unit||'')}</td><td>${f(c.real_display)}</td></tr>`).join('')+'</table>':'<div class="mute">no changes proposed</div>')+`<div class="mute">${esc(P.note||'')}</div>`;$('rstatus').textContent='proposal ready'}catch(e){$('rstatus').textContent='error: '+e.message}};
+fetch('/api/mode').then(r=>r.json()).then(m=>{paintMode(m);devPaint(m)}).catch(()=>{});
+// ---- Devices: tree of every device with its current readback; sync + local snapshot cache ----
+let DV=null,dview=null,dwatch=null,drealmode=false;
+const dcls=s=>'st s-'+s;
+function drender(){
+ if(!DV)return;const q=($('dfilter').value||'').toLowerCase();let n=0,tot=0;
+ const open=new Set([...document.querySelectorAll('#dtree details.cat[open]')].map(e=>e.dataset.cat));const first=!document.querySelector('#dtree details.cat');
+ $('dtree').innerHTML=DV.categories.map(c=>{const rows=c.devices.filter(d=>!q||(d.label+' '+d.pv+' '+d.hutch).toLowerCase().includes(q));tot+=c.devices.length;n+=rows.length;if(!rows.length)return'';
+  return `<details class="cat" data-cat="${esc(c.id)}"${first||open.has(c.id)||q?' open':''}><summary>${esc(c.label)} <span class="mono mute">${rows.length}</span></summary><table class="tbl"><tr><th>device</th><th>hutch</th><th>PV</th><th style="text-align:right">readback</th><th>unit</th><th>status</th></tr>`+
+   rows.map(d=>`<tr><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td>${esc(d.hutch)}</td><td class="mute">${esc(d.pv)}</td><td class="val">${d.status==='ok'||d.status==='partial'?(d.kind==='motor'?esc(d.text==null?'':d.text):f(d.value,3)):''}${d.kind==='scaler'&&d.text?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}${d.kind==='camera'||d.kind==='status'?esc(d.text):''}</td><td>${esc(d.unit)}</td><td><span class="${dcls(d.status)}">${esc(d.status.replace('_',' '))}</span></td></tr>`).join('')+'</table></details>'}).join('');
+ $('dcount').textContent=(q?n+' of ':'')+tot+' devices';
+ const act=DV.active,sh=DV.shown,S=DV.summary,J=DV.job||{};
+ $('dpill').textContent=sh?(sh===act?'BLADE uses: ':'viewing older: ')+DV.utc+(S?' - '+S.ok+' ok'+(S.partial?', '+S.partial+' partial':'')+(S.unreachable?', '+S.unreachable+' unreachable':''):''):'not synced yet';
+ $('dpill').style.background=sh&&sh!==act?'var(--warnbg)':(sh?'var(--okbg)':'');$('dpill').style.color=sh&&sh!==act?'var(--warn)':(sh?'var(--ok)':'');
+ const sel=$('dsnap');sel.innerHTML=DV.snapshots.length?DV.snapshots.map(x=>`<option value="${esc(x.name)}"${x.name===sh?' selected':''}>${esc(x.utc)}${x.name===act?(DV.pinned?' - pinned (in use)':' - latest (in use)'):''}</option>`).join(''):'<option>(none)</option>';
+ $('duse').disabled=!sh||sh===act&&DV.pinned===sh;$('dlatest').disabled=!DV.pinned;$('draw').style.display=sh?'':'none';if(sh)$('draw').href='/api/devices/snapshot?name='+encodeURIComponent(sh);
+ $('dsync').disabled=!drealmode||!!J.running;
+ $('dstatus').textContent=J.running?`reading ${J.done}/${J.total} ...`:(J.error?'error: '+J.error:(drealmode?'':'switch to REAL BEAMLINE (left ribbon) to sync'));
+}
+async function dload(){try{const r=await fetch('/api/devices/state'+(dview?'?snapshot='+encodeURIComponent(dview):''));DV=await r.json();drender();
+  if(DV.job&&DV.job.running){if(!dwatch)dwatch=setInterval(dload,1000)}else if(dwatch){clearInterval(dwatch);dwatch=null;if(!DV.job.error){dview=null;dload()}}}catch(e){$('dstatus').textContent='error: '+e.message}}
+function devPaint(m){drealmode=m.mode==='REAL BEAMLINE';drender()}
+$('dsync').onclick=async()=>{$('dsync').disabled=true;try{await rpost('/api/devices/sync',{});dview=null;if(!dwatch)dwatch=setInterval(dload,1000);dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
+$('dsnap').onchange=()=>{dview=$('dsnap').value;dload()};$('dfilter').oninput=drender;
+$('duse').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:$('dsnap').value});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
+$('dlatest').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:null});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
+window.addEventListener('blade-mode',e=>devPaint(e.detail));window.addEventListener('blade-beamline',()=>{dview=null;dload()});
+dload();
+
 </script></body></html>

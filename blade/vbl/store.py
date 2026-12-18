@@ -9,7 +9,7 @@ DEFAULT = "default"
 
 
 def _dir():
-    d = paths.RUNS_DIR / "vbl"
+    d = paths.runs_dir() / "vbl"
     d.mkdir(parents=True, exist_ok=True)
     return d
 

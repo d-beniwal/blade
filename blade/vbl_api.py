@@ -32,8 +32,19 @@ def _locked_sim(session):
     return LockedSim.session(session)
 
 
+from . import beamline as _beamline
 _JOB = {"id": 0, "running": False, "events": [], "result": None, "stop": False, "args": None, "started": None}
 _JOB_LOCK = threading.Lock()
+_beamline.busy_check("the pin alignment", lambda: "a pin-alignment job is running (stop it first)" if _JOB["running"] else "")
+
+
+def _on_beamline_switch():
+    """The shared simulator session lives in the active beamline's runs folder; a finished job's events belong to the previous beamline."""
+    with _JOB_LOCK:
+        _JOB.update(events=[], result=None, args=None)
+
+
+_beamline.on_switch(_on_beamline_switch)
 
 
 def pin_align_start(body, session=store.DEFAULT):
@@ -78,11 +89,12 @@ def pin_align_stop():
         return {"stopping": bool(_JOB["running"])}
 
 
-def area_detectors(twin="1-ID"):
+def area_detectors(twin=None):
     """Area detectors the twin knows (beamline.json detector_iocs) that are NOT simulated tomo cameras: listed in the page's camera dropdown but not selectable - the simulator
     has no geometry, pixel size or beam model for them and none is guessed."""
     import json
-    from . import paths
+    from . import paths, beamline
+    twin = twin or beamline.twin()
     try:
         twin = json.load(open(paths.TWINS_DIR / twin / "beamline.json"))
     except Exception:

@@ -105,8 +105,8 @@ print("PASS epics.py / pvmap.py contain no write, monitor, process, acquire or s
 # 6. the package has no other route to the beamline: only readonly.py (and pyepics/pvapy inside epics.py) may import epics tooling
 for f in (ROOT / "blade").rglob("*.py"):
     code = code_of(f)
-    if f.name in ("readonly.py", "epics.py") and f.parent.name == "instrument":
-        continue
+    if f.name in ("readonly.py", "epics.py", "hardware.py") and f.parent.name == "instrument":
+        continue                                  # hardware.py = REAL BEAMLINE mode (2026-12-17), covered by tests/test_real_mode.py
     assert not re.search(r"^\s*(import|from)\s+(epics|pvapy|p4p|caproto)\b", code, re.M), f"{f.relative_to(ROOT)} imports an EPICS package outside the read-only gate"
-print("PASS no module outside blade/instrument/{readonly,epics}.py imports an EPICS package")
+print("PASS no module outside blade/instrument/{readonly,epics,hardware}.py imports an EPICS package")
 print("instrument read-only OK")

@@ -38,8 +38,10 @@ class EpicsReader(Instrument):
     name = "epics-readonly"
     writable = False
 
-    def __init__(self, twin="1-ID", reader=None, backend="auto", timeout=2.0):
+    def __init__(self, twin=None, reader=None, backend="auto", timeout=2.0):
         from ..vbl.world import load_sim, control_specs
+        from .. import beamline
+        twin = twin or beamline.twin()
         self.twin = twin
         self._reader = reader or Reader(backend, timeout)
         self.sim, self.z = load_sim(twin), {k: v for k, v in load_sim(twin)["z_m"].items() if not k.startswith("_")}

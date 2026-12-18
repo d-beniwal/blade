@@ -61,7 +61,7 @@ def _metrics(m: SimInstrument, ics=("icB1", "icE4")):
     return out
 
 
-def propose(model: SimInstrument, procedure, *args, twin="1-ID", metrics=_metrics, **kw):
+def propose(model: SimInstrument, procedure, *args, twin=None, metrics=_metrics, **kw):
     """Run `procedure(inst, *args, **kw)` on a copy of `model`; return the Proposal (the model itself is untouched)."""
     work = model.copy()
     specs = work.controls()
@@ -70,7 +70,7 @@ def propose(model: SimInstrument, procedure, *args, twin="1-ID", metrics=_metric
     res = procedure(work, *args, **kw)
     after = dict(work.world.s["ctl"])
     m1 = metrics(work)
-    mapping = pvmap.load_controls(twin)
+    mapping = pvmap.load_controls(twin)                  # twin=None -> the active beamline's
     changes = []
     for name, b in before.items():
         a = after[name]

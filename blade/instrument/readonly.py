@@ -9,7 +9,9 @@ WHY IT CANNOT CHANGE ANYTHING (four independent layers; tests/test_probe_readonl
   3. The pyepics backend replaces every write entry point of the `epics` package with a function that raises (the TRIPWIRE block), so even a coding mistake later
      cannot write. The command-line backend runs only an executable whose file name is exactly `caget`, with a fixed argument list (no shell).
   4. Reading is not processing: a CA get never makes an EPICS record process. Image arrays are not read here (see blade/instrument/epics.py for the camera GET).
-User decision 2026-11-15: BLADE does not command the real beamline - there is deliberately no write path anywhere in the package."""
+User decision 2026-11-15: BLADE did not command the real beamline - there was deliberately no write path. User decision 2026-12-17: a separate, gated REAL BEAMLINE mode exists
+(blade/mode.py + blade/instrument/hardware.py, the only files that command anything). THIS file stays get-only for every other use (probes, snapshots, sync): `Reader` here
+never writes, whatever the mode."""
 import os
 import re
 import shutil
@@ -22,6 +24,7 @@ from .base import ReadOnlyError
 _LETTERS = "ABCDEFGHIJKLMNOP"
 READ_FIELDS = frozenset(
     ["DESC", "RBV", "DRBV", "EGU", "HLM", "LLM", "PREC", "OFF", "DIR", "NAME"]
+    + ["VELO", "VBAS", "VMAX", "BVEL", "ACCL", "DHLM", "DLLM", "HLS", "LLS", "MRES", "DMOV", "LVIO", "STAT"]          # motor record: velocities, dial limits, limit switches, status (device sync)
     + [f"INP{c}" for c in _LETTERS] + [f"CLC{c}" for c in _LETTERS] + [f"OUT{c}" for c in _LETTERS] + list(_LETTERS)
     + [f"S{i}" for i in range(1, 33)] + [f"NM{i}" for i in range(1, 33)]          # scaler channel counts and names (read only)
     + ["T", "TP"])                                                                 # scaler elapsed / preset count time (read only: needed to turn counts into a rate)
@@ -62,6 +65,7 @@ def validate_pv(pv):
 
 # ---- TRIPWIRE: disable every write entry point of the pyepics package (belt and braces; the read path below never calls any of these) ---------------------
 def _disable_writes(epics_mod):
+    epics_mod._blade_tripwire = True                    # marker: blade/instrument/hardware.py refuses to command anything in a process where this was installed
     def _refuse(*a, **k):
         raise ReadOnlyViolation("a write was attempted; this reader is read-only")
     for owner, names in ((epics_mod, ("caput", "caput_many")),
@@ -77,7 +81,8 @@ def _disable_writes(epics_mod):
 class Reader:
     """backend 'pyepics' (epics.caget) or 'caget' (EPICS base command). Both issue a channel-access GET only."""
 
-    def __init__(self, backend="auto", timeout=2.0):
+    def __init__(self, backend="auto", timeout=2.0, tripwire=True):
+        """tripwire=False is used ONLY by blade/instrument/hardware.py (REAL BEAMLINE mode), whose motor moves need pyepics' put machinery; every read is still a GET."""
         self.timeout = float(timeout)
         self.backend = backend
         self._epics = None
@@ -85,7 +90,8 @@ class Reader:
         if backend in ("auto", "pyepics"):
             try:
                 import epics  # noqa: WPS433
-                _disable_writes(epics)
+                if tripwire and not getattr(epics, "_blade_real_mode", False):          # REAL BEAMLINE mode owns pyepics' writes in this process (hardware.py); a reader created meanwhile must not kill them
+                    _disable_writes(epics)
                 self._epics = epics
                 self.backend = "pyepics"
             except ImportError:

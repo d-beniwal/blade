@@ -3,7 +3,7 @@
 `load(profile)` reads profiles/<profile>/default_config.json, deep-merges the optional git-ignored active_config.json on top, and publishes the
 values as module attributes (UPPER_CASE). Always read them as `cfg.NAME` at call time - never `from .config import NAME` - because loading a
 different profile (or `set_camera`) updates them in place. The profile is chosen by `blade align new-run --profile`, stored in the run, or
-taken from BLADE_PROFILE; the default is paths.DEFAULT_PROFILE.
+taken from BLADE_PROFILE; the default is the ACTIVE beamline (blade/beamline.py: the one global selection, remembered per workstation, else paths.DEFAULT_PROFILE).
 
 Motors and sign geometry belong to a *station* (a hutch's stage arrangement), not to the beamline: profile["stations"][<name>] holds
 {description, motors, geometry}. The station is chosen by `--station`, stored in the run, or BLADE_STATION; default is profile["default_station"].
@@ -73,7 +73,8 @@ def profiles():
 def load(profile=None, station=None):
     """Load a profile into this module's attributes. Returns the merged profile dict."""
     global PROFILE, STATION, STATIONS, BEAMLINE, BACKENDS, CAMERA_INFO, CAMERAS, CAMERA_PVA_SUFFIX, DEFAULT_CAMERA, DEFAULT_PIXEL_UM, MOTORS, MOTOR_PVS, MOTOR_NAMES
-    name = profile or os.environ.get("BLADE_PROFILE") or paths.DEFAULT_PROFILE
+    from . import beamline                        # the default is the ACTIVE beamline (env BLADE_PROFILE / remembered choice / default: blade/beamline.py)
+    name = profile or beamline.current_id()
     d = profile_dir(name)
     prof = json.loads((d / "default_config.json").read_text())
     if (d / "active_config.json").is_file():

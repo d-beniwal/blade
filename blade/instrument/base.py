@@ -14,8 +14,9 @@ procedure needs is here and nothing else:
 
 Two kinds of instrument exist:
   * `SimInstrument` (blade/instrument/sim.py): the virtual beamline - writable, has a hidden truth (tests/scoring only: `.truth()`).
-  * `EpicsReader` (blade/instrument/epics.py): the real beamline - READ-ONLY by construction (user decision 2026-11-15: nothing in BLADE may command the real
-    beamline for now). `set` always raises ReadOnlyError there; see that file for the guards.
+  * `EpicsReader` (blade/instrument/epics.py): the real beamline - READ-ONLY by construction. `set` always raises ReadOnlyError there; see that file for the guards.
+  * `EpicsInstrument` (blade/instrument/hardware.py): the real beamline, WRITABLE, only in REAL BEAMLINE mode (blade/mode.py; user decision 2026-12-17, which superseded
+    the read-only phase of 2026-11-15). Five station motors only, armed explicitly, every move checked. See playbooks/real_mode.md.
 Procedures must only use this interface (plus `inst.sim` / `inst.cams` / `inst.z`, which are static), so the same code runs on both."""
 
 

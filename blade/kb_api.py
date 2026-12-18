@@ -12,7 +12,13 @@ from pathlib import Path
 
 from . import paths
 
-KB_DIR = paths.knowledge_dir("kb")
+KB_DIR = None                       # explicit override (tests / tools may set a Path); None = the ACTIVE beamline's folder
+
+
+def kb_dir():
+    """The knowledge-base folder: the explicit `KB_DIR` override if set, else the ACTIVE beamline's (resolved per call: the beamline can change)."""
+    return KB_DIR if KB_DIR is not None else paths.knowledge_dir("kb")
+
 IMG_RE = re.compile(r"\[IMG ([^\]]+)\]")
 ALT_RE = re.compile(r"\[ALT [^\]]*\]")
 CITE_RE = re.compile(r"^(?P<doc>[^:]+):L(?P<a>\d+)(?:-(?P<b>\d+))?$")
@@ -20,11 +26,11 @@ MIME = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "i
 
 
 def available():
-    return (KB_DIR / "kb.sqlite").is_file()
+    return (kb_dir() / "kb.sqlite").is_file()
 
 
 def _con():
-    db = KB_DIR / "kb.sqlite"
+    db = kb_dir() / "kb.sqlite"
     if not db.is_file():
         raise FileNotFoundError(f"knowledge base not found at {db} (build it with knowledge_base/kb.py ingest; point BLADE at the knowledge folder: blade/paths.py, `python -m blade.paths`)")
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=10)
@@ -55,10 +61,10 @@ def _has(con, table):
 # ------------------------------------------------------------------------------------------------------------------------------ status / facets
 def status():
     if not available():
-        return {"available": False, "root": str(KB_DIR), "hint": "Build the knowledge base first: python knowledge_base/kb.py ingest (see knowledge_base/README.md), or configure the knowledge folder (knowledge.json / $BLADE_KNOWLEDGE, see `python -m blade.paths`)."}
+        return {"available": False, "root": str(kb_dir()), "hint": "Build the knowledge base first: python knowledge_base/kb.py ingest (see knowledge_base/README.md), or configure the knowledge folder (knowledge.json / $BLADE_KNOWLEDGE, see `python -m blade.paths`)."}
     con = _con()
     one = lambda sql: con.execute(sql).fetchone()[0]
-    out = {"available": True, "root": str(KB_DIR), "docs": one("SELECT COUNT(*) FROM docs"), "lines": one("SELECT COUNT(*) FROM lines"),
+    out = {"available": True, "root": str(kb_dir()), "docs": one("SELECT COUNT(*) FROM docs"), "lines": one("SELECT COUNT(*) FROM lines"),
            "images": one("SELECT COUNT(*) FROM images"), "citations": one("SELECT COUNT(*) FROM image_refs"),
            "procedures": one("SELECT COUNT(*) FROM procedures") if _has(con, "procedures") else 0}
     out["years"] = [r[0] for r in con.execute("SELECT DISTINCT year FROM docs WHERE year>0 ORDER BY 1")]
@@ -174,13 +180,13 @@ def image_bytes(sha, width=0):
     """(bytes, mime) of an image or its JPEG thumbnail (cached under <KB>/thumbs/); the file is found via the images table only."""
     con = _con()
     i = _resolve(con, sha)
-    f = (KB_DIR / i["path"]).resolve()
-    if KB_DIR.resolve() not in f.parents or not f.is_file():
+    f = (kb_dir() / i["path"]).resolve()
+    if kb_dir().resolve() not in f.parents or not f.is_file():
         raise FileNotFoundError("image file missing")
     width = max(0, min(int(width or 0), 2400))
     if width == 0:
         return f.read_bytes(), MIME.get(i["ext"].lower(), "application/octet-stream")
-    cache = KB_DIR / "thumbs" / f"{i['sha256'][:24]}_{width}.jpg"
+    cache = kb_dir() / "thumbs" / f"{i['sha256'][:24]}_{width}.jpg"
     if cache.is_file():
         return cache.read_bytes(), "image/jpeg"
     try:

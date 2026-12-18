@@ -14,7 +14,7 @@ get = lambda p: urllib.request.urlopen(base + p).read()
 post = lambda p, b: json.loads(urllib.request.urlopen(urllib.request.Request(base + p, data=json.dumps(b).encode(), method="POST", headers={"Content-Type": "application/json"})).read())
 
 page = get("/loop").decode()
-assert 'id="bnav"' in page and 'aria-current="page"' in page and "READ-ONLY" in page and "cannot command" in page
+assert 'id="bnav"' in page and 'aria-current="page"' in page and 'id="modepill"' in page and "only READS the beamline and PROPOSES" in page and 'id="bmode"' in page
 S = json.loads(get("/api/loop/state"))
 assert S["read_only"] and S["mapping"] and not any(m["usable"] for m in S["mapping"]), "the shipped mapping has nothing verified: nothing may be used"
 assert len(S["ics"]) >= 10 and all(c["counts_pv"].startswith(("1id", "1ide")) for c in S["ics"]) and S["dry_run"] is None

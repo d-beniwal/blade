@@ -13,7 +13,7 @@ Nothing in the code tree hard-codes where the knowledge tree is. It is resolved,
      else `~/.config/blade/knowledge.json`, else
   3. `<repo>/knowledge_local/` (git-ignored; an empty tree, so a fresh clone works and never touches anyone else's data).
 
-Inside the root the layout is `<root>/<beamline>/<kind>/` (beamline = twin id, default `1-ID`; kinds in `KINDS`). Any single kind can be
+Inside the root the layout is `<root>/<beamline>/<kind>/` (beamline = twin id of the ACTIVE beamline profile, see blade/beamline.py; kinds in `KINDS`). Any single kind can be
 re-pointed with the config key `paths` (`{"kb": "/x/kb"}` or per beamline `{"kb": {"1-ID": "/x/kb"}}`) or its own environment variable
 (`KINDS[kind]["env"]`; legacy names `KB_ROOT`, `BLADE_RUNS`, `BLADE_LOGINDEX_DIR` still work). `python -m blade.paths` prints what resolves to what.
 See `knowledge.example.json`."""
@@ -33,6 +33,7 @@ KINDS = {
     "data":        dict(dir="data",        env=("BLADE_DATA",),           doc="raw beamline data: scans, frames, pictures, screenshots"),
     "twin_photos": dict(dir="twin_photos", env=("BLADE_TWIN_PHOTOS",),    doc="reference photos / CS-Studio screenshots cited by the twin's photos.json"),
     "runs":        dict(dir="runs",        env=("BLADE_RUNS",),           doc="alignment run folders, live frames, virtual-beamline sessions"),
+    "devices":     dict(dir="devices",     env=("BLADE_DEVICES",),         doc="local cache of device syncs (devices/snapshots/devices_<UTC>.json, one per sync, never overwritten) + active.json"),
     "edits":       dict(dir="edits",       env=("BLADE_EDITS",),          doc="audit log (edits.jsonl) of every change made through the GUI editor"),
     "scratch":     dict(dir="scratch",     env=("BLADE_SCRATCH",),        doc="exploratory work and caches"),
     # not produced by BLADE: an existing checkout/download that is only READ
@@ -66,11 +67,21 @@ def _resolve_root():
 KNOWLEDGE_ROOT = _resolve_root()
 
 
+def active_beamline():
+    """Twin id of the ACTIVE beamline (blade/beamline.py: the one global selection); falls back to DEFAULT_BEAMLINE while that module cannot answer yet (import time)."""
+    try:
+        from . import beamline
+        return beamline.twin()
+    except Exception:
+        return DEFAULT_BEAMLINE
+
+
 def knowledge_dir(kind, beamline=None):
-    """Folder for `kind` ('kb', 'runs', ...) of `beamline` (twin id; default 1-ID). The folder may not exist (callers decide what that means)."""
+    """Folder for `kind` ('kb', 'runs', ...) of `beamline` (twin id; default: the ACTIVE beamline). The folder may not exist (callers decide what that means).
+    Evaluate this at call time, not at import: the active beamline can change (blade/beamline.py)."""
     if kind not in KINDS:
         raise KeyError(f"unknown knowledge kind '{kind}' (known: {', '.join(KINDS)})")
-    bl = beamline or DEFAULT_BEAMLINE
+    bl = beamline or active_beamline()
     for v in KINDS[kind]["env"]:
         if os.environ.get(v):
             return Path(os.environ[v]).expanduser()
@@ -82,7 +93,40 @@ def knowledge_dir(kind, beamline=None):
     return KNOWLEDGE_ROOT / bl / KINDS[kind]["dir"]
 
 
-RUNS_DIR = knowledge_dir("runs")
+def runs_dir(beamline=None):
+    """Run folders / virtual-beamline sessions / loop snapshots of the active beamline (each beamline has its own; `$BLADE_RUNS` overrides for all)."""
+    return knowledge_dir("runs", beamline)
+
+
+def __getattr__(name):                                  # `paths.RUNS_DIR` keeps working but is always the ACTIVE beamline's (never bind it at import time: use runs_dir())
+    if name == "RUNS_DIR":
+        return runs_dir()
+    raise AttributeError(name)
+
+
+# ---- the one persisted preference: which beamline profile was last selected on this workstation (NOT the mode: that always starts as SIMULATION) -----------------------------
+def state_file():
+    return Path(os.environ["BLADE_STATE_FILE"]).expanduser() if os.environ.get("BLADE_STATE_FILE") else Path.home() / ".config" / "blade" / "state.json"
+
+
+def read_state():
+    try:
+        return json.loads(state_file().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def write_state(**kw):
+    st = {**read_state(), **kw}
+    f = state_file()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(st, indent=1))
+    except OSError:
+        pass                                            # a read-only home must not stop BLADE: the choice then lasts for this process only
+    return st
+
+
 PROFILES_DIRS = ([Path(os.environ["BLADE_PROFILES_DIR"]).expanduser()] if os.environ.get("BLADE_PROFILES_DIR") else []) + [ROOT / "profiles"]
 TWINS_DIR = Path(os.environ["BLADE_TWINS_DIR"]).expanduser() if os.environ.get("BLADE_TWINS_DIR") else ROOT / "beamline_twins"   # beamline twins (profile key "twin" names the folder)
 
@@ -95,6 +139,6 @@ def describe(beamline=None):
 if __name__ == "__main__":
     print(f"code tree      : {ROOT}")
     print(f"knowledge root : {KNOWLEDGE_ROOT}   (config: {CONFIG_FILE or 'none -> default'}; override with $BLADE_KNOWLEDGE)")
-    print(f"beamline       : {DEFAULT_BEAMLINE}")
+    print(f"beamline       : {active_beamline()}   (active; default {DEFAULT_BEAMLINE})")
     for k, p, ex, doc in describe():
         print(f"  {k:12s} {'ok     ' if ex else 'MISSING'} {p}   # {doc}")

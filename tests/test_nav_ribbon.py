@@ -20,9 +20,9 @@ def ok(msg):
 
 # the tabs, in order (the alignment monitor was retired 2026-11-15: its pin-alignment knowledge lives in blade/procedures/pin_alignment.py)
 labels = [t[2] for t in nav.TABS]
-assert labels[:4] == ["Virtual Beamline", "Sync & Loop", "Physics", "Knowledge Base"], labels
+assert labels[:4] == ["Virtual Beamline", "Devices", "Physics", "Knowledge Base"], labels
 paths = {t[0]: t[1] for t in nav.TABS}
-assert paths == {"vbl": "/vbl", "loop": "/loop", "physics": "/physics", "kb": "/kb", "twin": "/twin"}, paths
+assert paths == {"vbl": "/vbl", "loop": "/devices", "physics": "/physics", "kb": "/kb", "twin": "/twin"}, paths
 ok("tabs: " + ", ".join(labels))
 
 # every page: exactly one ribbon with all tabs, the right one current, theme variables used, body offset present

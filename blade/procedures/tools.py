@@ -4,7 +4,8 @@ beamline': set any control, read ion chambers / mu_t, take tomo-camera frames, r
 State lives in the shared session (runs/vbl/default.json) that the GUI page /vbl shows live. Read playbooks/virtual_beamline.md first (also the MCP
 resource blade://playbook/vbl). Hidden truth is never returned except by vbl_readiness (scoring)."""
 import numpy as np
-from ..paths import ROOT, RUNS_DIR
+from .. import paths
+from ..paths import ROOT
 from ..registry import tool, playbook
 from ..vbl import store, imaging
 from ..vbl.world import control_specs, CAMERAS
@@ -18,12 +19,28 @@ playbook("vbl", ROOT / "playbooks" / "virtual_beamline.md")
 
 
 def _w(session):
+    from .. import mode
+    if mode.is_real():
+        raise mode.ModeError("this tool needs the simulator (it reads the virtual beamline's session/truth); it is not available in REAL BEAMLINE mode. "
+                             "Tools that work on the real beamline: " + ", ".join(sorted(REAL_TOOLS)))
     return store.require(session)
 
 
 def _done(w, session, res=None):
-    store.save(w, session)
+    from ..instrument.base import Instrument
+    if not isinstance(w, Instrument) or w.name != "epics":        # the real instrument has no session file to save
+        store.save(w, session)
     return res
+
+
+# Tools that run on whichever instrument the mode selects: the simulator's session in SIMULATION, the armed real instrument in REAL BEAMLINE mode.
+REAL_TOOLS = ("vbl_find_pin", "vbl_pin_geometry", "vbl_centre_pin", "vbl_align_pin_axis", "vbl_set", "vbl_set_many", "vbl_status")
+
+
+def _inst(session):
+    """The instrument of the active mode: simulator world (session) or the armed real instrument."""
+    from .. import mode
+    return mode.real_instrument() if mode.is_real() else store.require(session)
 
 
 @tool("vbl", needs_run=False)
@@ -38,7 +55,7 @@ def vbl_reset(seed: int = 0, scenario: str = "startup", session: str = "default"
 @tool("vbl", needs_run=False)
 def vbl_status(session: str = "default") -> dict:
     """Operator panel: every control value, HEM readouts (Th1, Z2), all ion-chamber rates (kHz), mu_t (if a foil is in) and the virtual time."""
-    w = _w(session)
+    w = _inst(session)
     return w.snapshot()
 
 
@@ -49,19 +66,19 @@ def vbl_list_controls(prefix: str = "") -> dict:
     return {k: {"lo": v[0], "hi": v[1], "unit": v[2], "doc": v[3]} for k, v in sp.items() if k.startswith(prefix)}
 
 
-@tool("vbl", needs_run=False)
+@tool("vbl", needs_run=False, moves=True)
 def vbl_set(control: str, value: float | str, session: str = "default") -> dict:
-    """Move one control (simulated). Returns the readback. Refused outside the limits. Undulator gap has hysteresis (open to ~9.5 mm first, approach from large gap);
+    """Move one control. SIMULATION mode (default): the simulator. REAL BEAMLINE mode: the real motor (only samE.ry/x/y/z/aerox, checked and split into small steps, see get_mode). Returns the readback. Refused outside the limits. Undulator gap has hysteresis (open to ~9.5 mm first, approach from large gap);
     slit sizes/centres have 1 um resolution; the virtual clock advances (mono thermal state relaxes)."""
-    w = _w(session)
+    w = _inst(session)
     rb = w.set(control, value)
-    return _done(w, session, {"control": control, "readback": rb, "time_s": w.s["t_s"]})
+    return _done(w, session, {"control": control, "readback": rb, "mode": "real" if w.name == "epics" else "simulation", **({"time_s": w.s["t_s"]} if hasattr(w, "s") else {})})
 
 
-@tool("vbl", needs_run=False)
+@tool("vbl", needs_run=False, moves=True)
 def vbl_set_many(values: dict, session: str = "default") -> dict:
     """Set several controls at once: {name: value, ...}."""
-    w = _w(session)
+    w = _inst(session)
     out = {k: w.set(k, v) for k, v in values.items()}
     return _done(w, session, {"readback": out})
 
@@ -82,7 +99,7 @@ def vbl_get_frame(camera: str = "gh1", exposure: float | None = None, bin: int =
     p_um = w.cams[camera]["pixel_um"] * bin
     out = {"camera": camera, "shape": list(img.shape), "pixel_um": p_um, "analysis": P.analyze_frame(img, p_um)}
     if save:
-        d = RUNS_DIR / "vbl" / "frames"
+        d = paths.runs_dir() / "vbl" / "frames"
         d.mkdir(parents=True, exist_ok=True)
         f = d / f"{camera}_{int(w.s['t_s'])}_{w.s['n_acq']}.png"
         f.write_bytes(imaging.png_gray8(imaging.to_u8(img)))
@@ -174,11 +191,11 @@ def vbl_pin_plan(camera: str = "gh1", session: str = "default") -> dict:
     return PF.plan_pin_search(_w(session), camera)
 
 
-@tool("vbl", needs_run=False)
+@tool("vbl", needs_run=False, moves=True)
 def vbl_find_pin(camera: str = "gh1", session: str = "default") -> dict:
-    """Search for the pin on the SIMULATOR: clear-beam reference, raise samE.y until something shadows the window, scan aero X (the middle of the shadowed interval is the pin axis -
+    """Search for the pin (the simulator, or the real stage in REAL BEAMLINE mode - then it MOVES samE.y / samE.aerox): clear-beam reference, raise samE.y until something shadows the window, scan aero X (the middle of the shadowed interval is the pin axis -
     works for tip, shaft or the ~7 mm wide brass chuck), then lower samE.y by at most the pin protrusion until a narrow tip sits inside the window. Needs the beam on the camera."""
-    w = _w(session)
+    w = _inst(session)
     return _done(w, session, PF.find_pin(w, camera))
 
 
@@ -187,28 +204,28 @@ def vbl_pin_geometry(camera: str = "gh1", session: str = "default") -> dict:
     """IMAGE ANALYSIS ONLY, moves nothing (the page's "tomo-pin fit" button, run live): take a full-resolution frame and report the pin geometry the recogniser sees - top corners and
     width, both flanks, cone half-angle, pin axis and tilt, per-row edge points, the lit footprint - as fractions of the frame for an overlay, plus numbers (axis offset from the
     footprint centre in um, tip depth below the footprint top). If no pin is recognised the reason is returned; nothing is guessed."""
-    w = _w(session)
+    w = _inst(session)
     return _done(w, session, PFIT.analyse_pin(w, camera))
 
 
-@tool("vbl", needs_run=False)
+@tool("vbl", needs_run=False, moves=True)
 def vbl_centre_pin(camera: str = "gh1", apply: bool = True, session: str = "default") -> dict:
-    """MOVE (simulator only; not what the page's pin-fit button does - that is `vbl_pin_geometry`): take a full-resolution frame, and IF the pin is recognised move aero X and samE.y
+    """MOVE (simulated; real in REAL BEAMLINE mode; not what the page's pin-fit button does - that is `vbl_pin_geometry`): take a full-resolution frame, and IF the pin is recognised move aero X and samE.y
     until its axis is on the lit footprint's centre and its tip 20 % below the footprint top (up to 4 looks). If no pin is recognised, or it is only partly visible with unreliable
     edges, nothing moves and the reason is returned (use `vbl_find_pin` to search). apply=False only reports the moves it would make."""
-    w = _w(session)
+    w = _inst(session)
     return _done(w, session, PFIT.fit_pin_in_view(w, camera, apply=apply))
 
 
-@tool("vbl", needs_run=False)
+@tool("vbl", needs_run=False, moves=True)
 def vbl_align_pin_axis(camera: str = "gh1", tol_um: float = 2.0, apply: bool = True, centre_axis: bool = True, max_deg: float = 90.0, session: str = "default") -> dict:
-    """MOVES the SIMULATED stage (samE.x, samE.z, omega): put the pin onto the rotation axis. The user's procedure: with the whole pin in view at omega = 0 (no centring move), rotate to the most
+    """MOVES the stage (simulated; in REAL BEAMLINE mode the REAL one) (samE.x, samE.z, omega): put the pin onto the rotation axis. The user's procedure: with the whole pin in view at omega = 0 (no centring move), rotate to the most
     negative omega (below max_deg, never beyond 90) at which the WHOLE pin is still in the field of view and note how far its axis moved there (that is the correction for the angle); the same
     on the positive side; apply the correction (samE.x cancels a, samE.z cancels b of x(w) = c + a cos w + b sin w, fitted over every usable angle); repeat until -90 and +90 both need no
     correction (< tol_um, default 2 um). Needs the pin whole in view at omega = 0 (use vbl_find_pin / vbl_centre_pin first; nothing is guessed). apply=False measures and only proposes.
     centre_axis=True (default) then puts the rotation axis onto the BEAM: the pin is moved out of view sideways, the clean beam footprint measured, the pin put back exactly, and samE.aerox moved until the pin axis is on the beam centre (verified at +-90). The page /vbl (panel "Pin -> rotation axis") runs the same routine live.
     Returns converged, per-pass reach/displacements/a,b (um), moves, frames, final state and a one-line summary."""
-    w = _w(session)
+    w = _inst(session)
     return _done(w, session, PAA.align_pin_axis(w, camera, tol_um=tol_um, apply=apply, centre_axis=centre_axis, max_deg=max_deg))
 
 

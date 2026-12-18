@@ -1,5 +1,6 @@
 {
   "beamline": "Demo (simulator only)",
+  "selectable": false,
   "description": "Generic simulator profile: no hardware. Copy this folder to start a profile for a new beamline, then edit cameras, motors, geometry, limits and pin.",
   "backends": [
     "sim"

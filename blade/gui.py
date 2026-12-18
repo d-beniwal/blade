@@ -1,6 +1,6 @@
 """Local web GUI (stdlib + numpy): the virtual beamline (/ and /vbl), the read-only sync & loop (/loop), the beamline twin of any profile (/twin), the physics catalogue (/physics) and the local
 knowledge base (/kb: procedures, log images, log text; read-only).
-Everything here is read-only for real hardware - it never commands anything; /vbl only changes the SIMULATED session (runs/vbl/).
+Mode (2026-12-17): SIMULATION by default; the ribbon's switch (blade/nav.py -> /api/mode*) can arm REAL BEAMLINE mode (blade/mode.py). In REAL mode /loop reads the real devices (/api/loop/read) and proposes; /vbl only changes the SIMULATED session (runs/vbl/) and its commanding endpoints are refused. No GUI page commands the real beamline yet (next step).
 Run:  python -I gui.py [--port 8765]   then open http://localhost:8765  (virtual beamline: /vbl, twin viewer: /twin, physics: /physics, knowledge base: /kb)"""
 import json
 import mimetypes
@@ -11,10 +11,10 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
-from .paths import RUNS_DIR
+from . import paths as _paths
 from . import config as cfg
 from . import twin_api, edit_api, kb_curate
-from . import vbl_api, loop_api
+from . import vbl_api, loop_api, devices, mode as bmode, beamline as bbl
 from . import kb_api, nav
 from .vbl import physics_doc
 
@@ -28,18 +28,21 @@ class H(BaseHTTPRequestHandler):
             body = json.dumps(body).encode()
         elif isinstance(body, str):
             body = body.encode()
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass                       # the browser closed the connection first (navigated away, re-requested the image): nothing to send to, and not an error
 
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        page = {"/": ("vbl.html", "vbl"), "/vbl": ("vbl.html", "vbl"), "/twin": ("twin.html", "twin"), "/kb": ("kb.html", "kb"), "/physics": ("physics.html", "physics"), "/loop": ("loop.html", "loop")}.get(u.path)
+        page = {"/": ("vbl.html", "vbl"), "/vbl": ("vbl.html", "vbl"), "/twin": ("twin.html", "twin"), "/kb": ("kb.html", "kb"), "/physics": ("physics.html", "physics"), "/loop": ("loop.html", "loop"), "/devices": ("loop.html", "loop")}.get(u.path)
         if page:                                       # every page gets the left navigation ribbon (blade/nav.py); pages carry no links to each other
-            return self._send(nav.inject((Path(__file__).parent / page[0]).read_text(), page[1]), "text/html; charset=utf-8")
+            return self._send(nav.inject((Path(__file__).parent / page[0]).read_text(), page[1], {"mode": bmode.current(), "beamline": bbl.status()}), "text/html; charset=utf-8")
         if u.path == "/api/vbl/physics":
             return self._send(physics_doc.payload())
         if u.path == "/api/vbl/physics/curve":         # curve computed by calling the real simulator functions on an 'aligned' world
@@ -57,6 +60,15 @@ class H(BaseHTTPRequestHandler):
                 return self._send({"error": str(e)}, code=400)
         if u.path.startswith("/api/kb/"):
             return self._kb(u.path[len("/api/kb/"):], q)
+        if u.path == "/api/devices/state":
+            return self._send(devices.state(snapshot=q.get("snapshot") or None))
+        if u.path == "/api/devices/snapshot":         # the stored snapshot, complete (metadata included), for download
+            doc = devices.load(q.get("name", ""))
+            return self._send(doc if doc else {"error": "no such snapshot"}, code=200 if doc else 404)
+        if u.path == "/api/mode":
+            return self._send(bmode.status())
+        if u.path == "/api/beamline":
+            return self._send({**bbl.status(), "mode": bmode.current()})
         if u.path == "/api/loop/state":
             return self._send(loop_api.state(q.get("twin")))
         if u.path == "/api/vbl/state":
@@ -104,9 +116,9 @@ class H(BaseHTTPRequestHandler):
                 "outline": lambda: kb_api.doc_outline(a("doc")),
                 "cite": lambda: kb_api.cite_window(a("c"), int(a("ctx", 8))),
                 "window": lambda: kb_api.doc_window(a("doc"), int(a("a", 1)), int(a("b", 1)), int(a("ctx", 0))),
-                "labelkeys": lambda: {"keys": kb_curate.keys(kb_api.KB_DIR)},
-                "labelvalues": lambda: {"key": a("key"), "values": kb_curate.values(kb_api.KB_DIR, a("key"))},
-                "curation": lambda: kb_curate.history(kb_api.KB_DIR, int(a("limit", 50))),
+                "labelkeys": lambda: {"keys": kb_curate.keys(kb_api.kb_dir())},
+                "labelvalues": lambda: {"key": a("key"), "values": kb_curate.values(kb_api.kb_dir(), a("key"))},
+                "curation": lambda: kb_curate.history(kb_api.kb_dir(), int(a("limit", 50))),
             }
             if name not in routes:
                 return self._send({"error": f"unknown knowledge-base query {name!r}"}, code=404)
@@ -130,9 +142,44 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/api/kb/curate":              # remove / change / add knowledge-base labels, logged so they persist (blade/kb_curate.py); same guard as /api/edit
                 try:
                     kb_curate.check_request(self.headers)
-                    return self._send(kb_curate.submit(kb_api.KB_DIR, body, confirmed=body.get("confirm") is True))
+                    return self._send(kb_curate.submit(kb_api.kb_dir(), body, confirmed=body.get("confirm") is True))
                 except (kb_curate.CurateError, FileNotFoundError) as e:
                     return self._send({"error": str(e)}, code=400)
+            if u.path == "/api/beamline/set":                           # the one global beamline selection; refused while REAL or while a job runs (blade/beamline.py)
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                return self._send(bbl.set_current(body.get("id", "")))
+            if u.path in ("/api/mode/preflight", "/api/mode/set"):       # same local-only + header guard as the editors: a page on another site must not be able to arm the beamline
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                if u.path == "/api/mode/preflight":
+                    return self._send(bmode.preview())
+                return self._send(bmode.set_mode(body.get("mode", ""), body.get("confirm", "")))
+            if u.path in ("/api/devices/sync", "/api/devices/use"):      # sync = network reads (REAL mode only); use = which cached snapshot BLADE follows
+                try:
+                    edit_api.check_request(self.headers)
+                    if u.path == "/api/devices/use":
+                        return self._send(devices.use(body.get("snapshot") or None))
+                    return self._send(devices.sync_real(background=True, note=str(body.get("note", ""))[:200]))
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                except bmode.ModeError as e:
+                    return self._send({"error": f"{e}. Switch to REAL BEAMLINE in the left ribbon to sync the devices."}, code=409)
+                except (RuntimeError, ValueError) as e:
+                    return self._send({"error": str(e)}, code=409)
+            if u.path in ("/api/loop/read", "/api/loop/propose"):       # reading the real devices needs REAL mode; same guard (it is a network action)
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                return self._send(loop_api.real_read(body) if u.path == "/api/loop/read" else loop_api.real_propose(body))
+            if bmode.is_real() and u.path in ("/api/vbl/set", "/api/vbl/tool", "/api/vbl/pinalign/start"):
+                return self._send({"error": "REAL BEAMLINE mode: the Virtual Beamline page shows the SIMULATOR, so its controls are disabled here (they would otherwise move the real stage "
+                                            "while showing simulated values). Use the MCP tools or Sync & Loop; switch back to SIMULATION to use this page."}, code=409)
             if u.path == "/api/loop/dryrun":            # a stand-in SIMULATOR plays the real beamline; nothing real is touched
                 return self._send(loop_api.dry_run(body))
             if u.path == "/api/vbl/set":
@@ -157,8 +204,13 @@ class H(BaseHTTPRequestHandler):
 class _Server(ThreadingHTTPServer):
     request_queue_size = 64          # the default backlog (5) resets connections when a page fires several requests at once while a handler is busy
 
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            return                       # client went away mid-request: stay quiet (any other exception still prints its traceback)
+        super().handle_error(request, client_address)
 
-PAGES = {"vbl": "/vbl", "pinalign": "/vbl#pinalign", "loop": "/loop", "twin": "/twin", "kb": "/kb", "physics": "/physics"}
+
+PAGES = {"vbl": "/vbl", "pinalign": "/vbl#pinalign", "loop": "/devices", "devices": "/devices", "twin": "/twin", "kb": "/kb", "physics": "/physics"}
 
 
 def _is_blade_gui(port):
@@ -171,7 +223,7 @@ def _is_blade_gui(port):
 
 
 def serve(port=8765, open_page=None):
-    """Serve the GUI. open_page = None | "vbl" | "loop" | "twin" | "kb" | "physics": also open it in the default browser. If a BLADE GUI is already running on the
+    """Serve the GUI. open_page = None | "vbl" | "devices" (alias "loop") | "twin" | "kb" | "physics": also open it in the default browser. If a BLADE GUI is already running on the
     port, do not start a second one: just open it (or print its address) and return."""
     if open_page not in (None, *PAGES):
         raise ValueError(f"page must be one of {sorted(PAGES)}")
@@ -185,7 +237,7 @@ def serve(port=8765, open_page=None):
                 webbrowser.open(url)
             return
         raise SystemExit(f"port {port} is in use by something else; choose another with --port N")
-    print(f"BLADE GUI on http://localhost:{port}  (virtual beamline: /vbl, sync & loop: /loop, twin viewer: /twin, physics: /physics, knowledge base: /kb; runs dir: {RUNS_DIR}); Ctrl+C to stop", flush=True)
+    print(f"BLADE GUI on http://localhost:{port}  (virtual beamline: /vbl, devices + sync & loop: /devices, twin viewer: /twin, physics: /physics, knowledge base: /kb; runs dir: {_paths.runs_dir()}); Ctrl+C to stop", flush=True)
     if open_page:                                   # the socket is already listening, so the browser's request just queues until serving starts
         threading.Timer(0.3, webbrowser.open, (url,)).start()
     try:

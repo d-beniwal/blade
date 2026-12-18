@@ -249,7 +249,8 @@ def _src(sim, path):
     return None
 
 
-def payload(twin=W.TWIN):
+def payload(twin=None):
+    twin = twin or W.active_twin()
     sim = W.load_sim(twin)
     models = []
     for m in MODELS:

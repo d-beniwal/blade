@@ -56,13 +56,15 @@ svg.plot text{fill:var(--mute);font:10px var(--mono)}
 .sec[open]>summary{margin-bottom:5px}.sec>summary:hover{color:var(--ink)}.sec>summary .hint{text-transform:none;letter-spacing:0;font-weight:400}
 .pinres{font:11.5px/1.4 var(--mono);margin:2px 0}
 .fitres{font:11.5px/1.4 var(--mono);margin-top:4px}.fitres b{color:var(--acc)}
+html[data-real] .wrap>*:not(.top):not(.real-only){opacity:.5;pointer-events:none}
 </style></head><body>
 <div class="wrap">
-<div class="card top"><h1>BLADE virtual beamline</h1><span class="pill sim" title="Nothing here touches hardware: this is the beamline twin's simulator">SIMULATION</span>
+<div class="card top"><h1>BLADE virtual beamline</h1><span class="pill sim" data-section-status="vbl-pill" title="This page always shows the beamline twin's SIMULATOR; the global mode is in the left ribbon">SIMULATION</span>
  <span class="pill" id="scn">–</span><span class="pill" id="tim">t = –</span><span class="sp"></span>
  <label class="mute">scenario <select id="scenario"></select></label><label class="mute">seed <input id="seed" type="number" value="0" style="width:64px"></label><button id="reset" class="pri">reset session</button>
  <label class="mute"><input type="checkbox" id="reveal"> show answers (truth)</label>
  <label class="mute">theme <select id="theme"></select></label></div>
+<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on: this page shows the SIMULATOR, so its controls are locked (they would otherwise move the real stage while showing simulated values). Use the MCP tools or Sync &amp; Loop; switch back to SIMULATION in the left ribbon to use this page.</div>
 
 <div class="card"><h2>Operator actions (scans &amp; procedures) <span class="mute" style="text-transform:none;letter-spacing:0">- hover a button for what it does</span></h2>
   <div class="row"><label class="mute" data-tip="Absorption edge used by 'E scan' and 'calibrate energy': picks the foil that goes into the beam and the energy range that is scanned.">edge (foil) <select id="edge"></select></label></div>
