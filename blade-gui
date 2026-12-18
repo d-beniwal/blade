@@ -5,6 +5,7 @@
 #   blade-gui vbl          ... same (the default): the VIRTUAL BEAMLINE (simulated 1-ID control room: tomo camera, slits, energy/flux, pin)
 #   blade-gui pinalign     ... open the virtual beamline at the PIN -> ROTATION-AXIS ALIGNMENT panel (click start, watch it live)
 #   blade-gui physics      ... open the PHYSICS MODELS page of the virtual beamline (equations, live parameters, curves)
+#   blade-gui devices      ... open the DEVICES page (sync, access ticks, checkpoints)
 #   blade-gui kb           ... open the KNOWLEDGE BASE viewer (procedures, labelled log images, log text; needs the knowledge tree, see `python -m blade.paths`)
 #   blade-gui --port 8800  other port (any `blade gui` option works)
 # Python: $BLADE_PYTHON, else the conda env `blade`, else python3 (the GUI itself is stdlib-only).
@@ -17,6 +18,8 @@ done
 ROOT="$(cd -P "$(dirname "$SRC")" && pwd)"
 
 PY="${BLADE_PYTHON:-}"
+# an ACTIVATED conda env wins (conda activate blade && blade-gui), provided it has numpy (i.e. it is a BLADE env)
+if [ -z "$PY" ] && [ -n "${CONDA_PREFIX:-}" ] && [ -x "$CONDA_PREFIX/bin/python" ] && "$CONDA_PREFIX/bin/python" -I -c "import numpy" 2>/dev/null; then PY="$CONDA_PREFIX/bin/python"; fi
 if [ -z "$PY" ]; then
   BASES=()
   [ -n "${CONDA_EXE:-}" ] && BASES+=("$(dirname "$(dirname "$CONDA_EXE")")")
@@ -30,6 +33,6 @@ fi
 
 ARGS=()
 for a in "$@"; do
-  if [ "$a" = "twin" ] || [ "$a" = "monitor" ] || [ "$a" = "vbl" ] || [ "$a" = "pinalign" ] || [ "$a" = "kb" ] || [ "$a" = "physics" ]; then ARGS+=(--page "$a"); else ARGS+=("$a"); fi
+  if [ "$a" = "twin" ] || [ "$a" = "monitor" ] || [ "$a" = "vbl" ] || [ "$a" = "pinalign" ] || [ "$a" = "kb" ] || [ "$a" = "physics" ] || [ "$a" = "devices" ]; then ARGS+=(--page "$a"); else ARGS+=("$a"); fi
 done
 exec "$PY" -I "$ROOT/launch.py" gui --open "${ARGS[@]}"

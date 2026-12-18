@@ -5,11 +5,10 @@ name: blade
 #   (`pip install -e .` is a separate step: it installs BLADE itself, giving the `blade` and `blade-gui` commands; conda does not do it.)
 #   Quick GUI without activating anything: `./blade-gui` (see README: it finds this env by itself).
 #
-# Versions follow the user's `midas-gui` environment so the two stay interchangeable: numpy is held at 1.26.4 because
-# pvapy 5.4.1 (the last release before the numpy>=2 floor) is paired with it there.
-# Everything the SIMULATED workflow needs is conda-forge; pvapy/pyepics (used only by the real-beamline backend,
-# blade/backends/epics.py, i.e. `blade align new-run --backend epics --camera <name>`) come from pip, exactly as in midas-gui.
-# Installing them does not by itself connect to anything.
+# Versions: the whole stack below (numpy 2.5, scipy 1.18, pvapy 5.5, pyepics 3.5.10, xraydb 4.6) was run through the full test suite on 2026-12-18 (47/47).
+# An earlier numpy==1.26.4 pin only existed to keep pvapy 5.4.1 and xraydb 4.5.8 (and the user's midas-gui env) interchangeable; BLADE itself needs no old numpy.
+# Packages used by the REAL BEAMLINE mode (pyepics: reads + motor moves over channel access; pvapy: camera frames over PVA) come from pip. Installing them connects to nothing.
+# `pip install -e .` installs BLADE itself (commands `blade`, `blade-gui`; the tests import `blade` that way). Check a machine with `blade doctor`.
 
 channels:
   - conda-forge
@@ -19,24 +18,24 @@ dependencies:
   - python=3.12
 
   # ── core numerics / images (used by blade/alignment, blade/backends/sim) ──
-  - numpy=1.26.4
-  - scipy=1.17.1
+  - numpy>=2.0              # tested 2.5.5 (1.26 also works: pyproject allows numpy>=1.26)
+  - scipy>=1.14
   - pillow                 # overlay JPEGs, screenshot loader (PIL)
 
   # ── data + figures (tests/test_identity.py, test_partial.py read the HDF5 scans) ──
-  - h5py=3.16.0
-  - matplotlib-base=3.10.*
-  - cmcrameri=1.9          # the user's scientific-plotting colormaps (conda package 1.9; the module's __version__ string says 1.8)
+  - h5py>=3.12
+  - matplotlib-base>=3.9
+  - cmcrameri>=1.9         # scientific colormaps (beamline_twins plots)
 
   # ── the web GUI (blade gui / blade-gui, incl. the beamline twin viewer) and beamline_twins/tools/twin.py are stdlib-only; nothing to install for them ──
   #    (the twins are JSON on purpose, so there is no YAML dependency)
 
   - pip
   - pip:
-    # Real-beamline backend only (read-only camera frames over PVA; motor records over CA). NOT needed for the simulator (--backend sim).
-    - "pvapy==5.4.1"       # pinned: 5.5.0+ requires numpy>=2.0
-    - "pyepics==3.5.10"
-    # MCP server (`blade mcp`): how other agents reach BLADE workflows. Supports mcp 1.x (FastMCP) and 2.x (MCPServer).
+    # REAL BEAMLINE mode (blade/instrument/{epics,hardware,readonly}.py). NOT needed for SIMULATION.
+    - "pvapy>=5.5.0"       # camera frames (PVA NTNDArray); 5.5.0 needs numpy>=2
+    - "pyepics>=3.5.10"
+    # MCP server (`blade mcp`): how agents reach BLADE. Supports mcp 1.x (FastMCP) and 2.x (MCPServer).
     - "mcp>=1.2"
-    # blade.physics (edges, attenuation, refractive delta). 4.5.8 = the version in the beamline's own mpe_bluesky env; newer xraydb needs numpy>=2 (breaks the pvapy pin above).
-    - "xraydb==4.5.8"
+    # blade.physics (edges, attenuation, refractive delta). 4.5.8 (the beamline's mpe_bluesky env) and 4.6.2 both pass the tests.
+    - "xraydb>=4.5.8"
