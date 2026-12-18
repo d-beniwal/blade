@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from . import paths as _paths
 from . import config as cfg
 from . import twin_api, edit_api, kb_curate
-from . import vbl_api, loop_api, devices, mode as bmode, beamline as bbl
+from . import vbl_api, loop_api, devices, access, mode as bmode, beamline as bbl
 from . import kb_api, nav
 from .vbl import physics_doc
 
@@ -159,9 +159,11 @@ class H(BaseHTTPRequestHandler):
                 if u.path == "/api/mode/preflight":
                     return self._send(bmode.preview())
                 return self._send(bmode.set_mode(body.get("mode", ""), body.get("confirm", "")))
-            if u.path in ("/api/devices/sync", "/api/devices/use"):      # sync = network reads (REAL mode only); use = which cached snapshot BLADE follows
+            if u.path in ("/api/devices/sync", "/api/devices/use", "/api/devices/access"):      # sync = network reads (REAL mode only); use = which cached snapshot BLADE follows
                 try:
                     edit_api.check_request(self.headers)
+                    if u.path == "/api/devices/access":         # tick / cross devices (a person, GUI only; no MCP tool can do this)
+                        return self._send(access.set_many(body.get("ids") or [], body.get("allowed")))
                     if u.path == "/api/devices/use":
                         return self._send(devices.use(body.get("snapshot") or None))
                     return self._send(devices.sync_real(background=True, note=str(body.get("note", ""))[:200]))

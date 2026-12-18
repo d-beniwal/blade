@@ -36,7 +36,8 @@ for name, val in (("samE.x", 0.1), ("und.gap", 10.0), ("nonsense", 1)):
 assert not hasattr(inst, "move") and not hasattr(inst, "put")
 print("PASS set() always raises ReadOnlyError; there is no move/put")
 
-# 2. the shipped mapping has nothing verified yet: controls are NOT readable as sim values, ICs are (display ground truth), reads go through the gate
+# 2. an unverified mapping (the shipped one is verified since 2026-12-17, so the entries are reset here): controls are NOT readable as sim values, ICs are (display ground truth), reads go through the gate
+inst.map = {k: replace(e, status="unverified", scale=None, offset=None) for k, e in inst.map.items()}
 assert inst.controls() == {}
 try:
     inst.ctl("samE.x"); raise AssertionError("an unverified mapping was used")

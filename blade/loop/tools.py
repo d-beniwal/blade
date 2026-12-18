@@ -138,3 +138,12 @@ def devices_use(snapshot: str | None = None) -> dict:
     from .. import devices
     return devices.use(snapshot)
 
+
+@tool("loop", needs_run=False)
+def devices_access() -> dict:
+    """READ-ONLY: which devices of the active beamline are allowed (green tick) for BLADE to move, as set on the Devices page. Default is not allowed. This can NOT be changed
+    from here on purpose: a person ticks the boxes in the GUI. REAL-mode moves of a device that is not ticked are refused."""
+    from .. import access
+    st = access.state()
+    return {"n_allowed": st["n_allowed"], "allowed": sorted(k for k, v in st["allowed"].items() if v), "list_ok": st["ok"], "error": st["error"],
+            "note": "a motor not listed here will be refused by every move (default deny); only a person can change this, on the Devices page"}

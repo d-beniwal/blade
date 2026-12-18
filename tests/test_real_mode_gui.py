@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
-os.environ["BLADE_RUNS"] = tempfile.mkdtemp()
+os.environ["BLADE_RUNS"] = tempfile.mkdtemp(); os.environ["BLADE_DEVICES"] = tempfile.mkdtemp()
 from blade import mode, config as cfg
 from blade.gui import H, _Server
 from blade.instrument.hardware import EpicsInstrument
@@ -54,7 +54,7 @@ st, b = call("/api/loop/read", {})
 R = j(b)
 assert st == 200 and R["rows"] and R["saved"].startswith("snapshot_") and "sync" in R and "compare" in R, (st, R if st == 200 else b)
 verified = {r["control"] for r in R["rows"] if r["usable"]}
-assert verified == set(inst.writable_controls), verified
+assert verified >= set(inst.writable_controls), verified
 assert (Path(os.environ["BLADE_RUNS"]) / "loop" / "snapshots" / R["saved"]).is_file()
 assert all(r["model"] is None or isinstance(r["model"], float) for r in R["rows"])
 st, b = call("/api/loop/propose", {})

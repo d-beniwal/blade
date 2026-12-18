@@ -10,7 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-os.environ["BLADE_RUNS"] = tempfile.mkdtemp()
+os.environ["BLADE_RUNS"] = tempfile.mkdtemp(); os.environ["BLADE_DEVICES"] = tempfile.mkdtemp()
 import numpy as np
 from blade import mode, config as cfg
 from blade.instrument.hardware import EpicsInstrument, NotArmed, MoveRefused, MoveFailed
@@ -43,15 +43,17 @@ class World:
         return ("ok", str(getattr(self.motors[rec], "rbv"))) if fld == "RBV" and rec in self.motors else ("no_response", "")
 
 
-def build(verified=True, scale=1.0, offset=0.0, **motor_kw):
+def build(verified=True, scale=1.0, offset=0.0, allow=True, **motor_kw):
     w = World()
     names = {cfg.MOTOR_NAMES[r]: (r, cfg.MOTOR_PVS[r]) for r in ("omega", "x", "y", "z", "base")}
     for n, (role, rec) in names.items():
         w.motors[rec] = FakeMotor(rec, 0.0, "deg" if role == "omega" else "mm", **motor_kw)
     log = Path(tempfile.mkdtemp()) / "cmd.jsonl"
     inst = EpicsInstrument(reader=w, motor_factory=w.factory, audit_path=log, settle_frames=2)
-    if verified:
-        inst.map = {k: (replace(e, status="verified", scale=scale, offset=offset) if k in names else e) for k, e in inst.map.items()}
+    inst.map = {k: (replace(e, status="verified", scale=scale, offset=offset) if (verified and k in names) else replace(e, status="unverified", scale=None, offset=None)) for k, e in inst.map.items()}
+    if allow:
+        from blade import access
+        access.set_many([rec for _, rec in names.values()], True)
     return w, inst, log, names
 
 # ---- 1. default mode and refusals -----------------------------------------------------------------------------------------

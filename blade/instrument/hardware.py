@@ -24,6 +24,7 @@ import numpy as np
 from datetime import datetime, timezone
 from .. import config as cfg
 from .. import paths
+from .. import access
 from .base import ReadOnlyError
 from .epics import EpicsReader, _GetOnlyChannel, validate_name, Unmapped
 from .readonly import Reader
@@ -130,7 +131,7 @@ class EpicsInstrument(EpicsReader):
         out, blockers = {}, []
         for name, (role, rec) in self.writable_controls.items():
             e = self.map.get(name)
-            rep = {"role": role, "record": rec, "mapping": None, "reachable": False, "units": None, "limits": None, "problems": []}
+            rep = {"role": role, "record": rec, "allowed": access.is_allowed(rec), "mapping": None, "reachable": False, "units": None, "limits": None, "problems": []}
             if e is None:
                 rep["problems"].append("no entry in control_pv_map.json")
             else:
@@ -183,6 +184,11 @@ class EpicsInstrument(EpicsReader):
             self._log(event="refused", control=name, value=value, why="not a commandable control")
             raise MoveRefused(f"{name!r} cannot be commanded in REAL BEAMLINE mode; commandable controls: {sorted(self.writable_controls)}")
         role, rec = self.writable_controls[name]
+        try:                                                 # Devices-page access list: ticked (green) devices only; default deny, fail closed, read at every move
+            access.require_move(rec)
+        except access.AccessDenied as ex:
+            self._log(event="refused", control=name, value=value, why=f"access: {ex}")
+            raise MoveRefused(f"{name}: {ex}") from ex
         e = self.map.get(name)
         if e is None or not e.usable or e.pv != rec:
             why = "no mapping" if e is None else (e.why_unusable() or f"map record {e.pv} != motor record {rec}")

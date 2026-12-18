@@ -16,7 +16,7 @@ post = lambda p, b: json.loads(urllib.request.urlopen(urllib.request.Request(bas
 page = get("/loop").decode()
 assert 'id="bnav"' in page and 'aria-current="page"' in page and 'id="modepill"' in page and "only READS the beamline and PROPOSES" in page and 'id="bmode"' in page
 S = json.loads(get("/api/loop/state"))
-assert S["read_only"] and S["mapping"] and not any(m["usable"] for m in S["mapping"]), "the shipped mapping has nothing verified: nothing may be used"
+assert S["read_only"] and S["mapping"] and all(m["usable"] and m["scale"] == 1.0 and m["offset"] == 0.0 for m in S["mapping"]), "the shipped mapping is verified (identity, user 2026-12-17)"
 assert len(S["ics"]) >= 10 and all(c["counts_pv"].startswith(("1id", "1ide")) for c in S["ics"]) and S["dry_run"] is None
 D = post("/api/loop/dryrun", {"seed": 5, "iterations": 1})
 assert D["simulation_only"] and D["turns"][0]["score_after"] < D["turns"][0]["score_before"] / 3, D["turns"][0]

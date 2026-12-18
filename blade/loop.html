@@ -33,9 +33,12 @@ details.hut{border:1px solid var(--line);border-radius:8px;margin:0 0 8px}detail
 details.hut[open]>summary{border-radius:8px 8px 0 0}details.hut>details.cat{margin:6px 8px}
 .info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border:1.5px solid var(--acc);border-radius:50%;color:var(--acc);font:700 10px/1 Georgia,serif;font-style:italic;cursor:pointer;user-select:none}
 .info:hover,.info:focus{background:var(--acc);color:var(--panel);outline:none}.info.off{border-color:var(--bad);color:var(--bad)}
-#dtree .tbl{table-layout:fixed}#dtree .tbl th:nth-child(1){width:36%}#dtree .tbl th:nth-child(2){width:20%}#dtree .tbl th:nth-child(3){width:24%}#dtree .tbl th:nth-child(4){width:8%}#dtree .tbl th:nth-child(5){width:28px}#dtree .tbl td{overflow:hidden;text-overflow:ellipsis}
+#dtree .tbl{table-layout:fixed}#dtree .tbl th:nth-child(1){width:36px}#dtree .tbl th:nth-child(2){width:38%}#dtree .tbl th:nth-child(3){width:24%}#dtree .tbl th:nth-child(4){width:22%}#dtree .tbl th:nth-child(5){width:10%}#dtree .tbl th:nth-child(6){width:28px}#dtree .tbl td{overflow:hidden;text-overflow:ellipsis}
 #dpop{position:fixed;display:none;z-index:60;max-width:380px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--acc);border-radius:8px;padding:8px 10px;box-shadow:0 6px 24px #0006;font-size:11.5px}
 #dpop table{border-collapse:collapse;margin-top:4px}#dpop td{padding:1px 8px 1px 0;vertical-align:top;font-family:var(--mono)}#dpop td:first-child{color:var(--mute);white-space:nowrap}
+.acc{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border-radius:4px;border:1.5px solid;font:700 12px/1 system-ui;cursor:pointer;vertical-align:middle;margin-right:6px}
+.acc.on{background:#1f9d55;border-color:#1f9d55;color:#fff}.acc.off{background:#d64545;border-color:#d64545;color:#fff}.acc.mix{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+tr.denied td:not(:first-child){opacity:.62}
 .val{font-weight:700;text-align:right}.cmd{color:var(--warn);font-size:10px}
 </style></head><body>
 <div class="wrap">
@@ -47,14 +50,13 @@ details.hut[open]>summary{border-radius:8px 8px 0 0}details.hut>details.cat{marg
   <button id="duse" disabled title="BLADE uses this snapshot instead of the latest">Use this one</button><button id="dlatest" disabled title="BLADE follows the newest sync again">Follow latest</button>
   <a id="draw" class="mono" href="#" target="_blank" rel="noopener" title="the stored snapshot incl. all metadata (velocities, limits, ...)">json</a>
   <input id="dfilter" placeholder="filter devices / PVs" style="width:170px"><span class="mute" id="dstatus"></span></div>
- <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. Devices are grouped by hutch, then by category; the table shows readbacks. Hover or click the <b>i</b> of a device for all its stored metadata. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
+ <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. Devices are grouped by hutch, then by category; the table shows readbacks. Hover or click the <b>i</b> of a device for all its stored metadata. <b>Access:</b> the box on each device, group and hutch is a safeguard &mdash; a <span class="acc on" style="cursor:default;margin:0">&#10003;</span> green tick means BLADE may use / move it, a <span class="acc off" style="cursor:default;margin:0">&#10007;</span> red cross means it must leave it alone (default: red). Before every real move BLADE checks that the device is ticked. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
  <div id="dtree"></div><div id="dpop" role="tooltip"></div></div>
 <details id="loopdet" class="card"><summary style="cursor:pointer;font-weight:700">Sync &amp; Loop - bring the simulator in line with the beamline and propose changes</summary>
 <div class="banner" id="banner">The loop only READS the beamline and PROPOSES - in either mode. Real values enter the simulator only through verified PV mappings - nothing is guessed.</div>
 <div class="card"><h2>The loop</h2><div>read PVs (+1 frame) &rarr; <b>sync</b> the simulator &rarr; <b>estimate</b> hidden offsets from scans/frames &rarr; <b>propose</b> by running a procedure on a copy &rarr; a person applies &rarr; read again. Playbook: <span class="mono">playbooks/loop.md</span>.</div></div>
-<div class="grid2">
+<div class="grid2" style="grid-template-columns:1fr">
  <div class="card"><h2>Control &harr; PV mapping <span class="mono mute" id="mcount"></span></h2><div class="mute" style="margin-bottom:4px">Only <b>verified</b> entries with a numeric scale and offset are used (sim = scale &times; raw + offset). Edit <span class="mono">beamline_twins/&lt;bl&gt;/control_pv_map.json</span> after confirming a live readback.</div><div id="map"></div></div>
- <div class="card"><h2>Ion chambers (display ground truth) <span class="mono mute" id="icount"></span></h2><div id="ics"></div><h2 style="margin-top:8px">Saved snapshots</h2><div id="snaps" class="mute">none</div></div>
 </div>
 <div class="card" id="realcard"><h2>Real beamline - read the devices now <span class="pill" id="realpill" style="background:var(--warnbg);color:var(--warn)">needs REAL BEAMLINE mode</span></h2>
  <div class="row"><button id="rread">Read now &amp; sync model</button><label><input type="checkbox" id="rauto"> refresh every <input id="rsec" type="number" value="15" min="5" max="600" style="width:56px"> s</label>
@@ -76,9 +78,6 @@ const f=(v,d=4)=>v==null?'':(typeof v==='number'?v.toFixed(d):esc(v));
 function renderState(S){
  $('mcount').textContent=S.mapping.filter(m=>m.usable).length+' usable / '+S.mapping.length+' listed';
  $('map').innerHTML='<table class="tbl"><tr><th>control</th><th>PV</th><th>status</th><th>scale</th><th>offset</th></tr>'+S.mapping.map(m=>`<tr title="${esc(m.source+' | '+m.note)}"><td>${esc(m.control)}</td><td>${esc(m.pv)}</td><td><span class="st s-${m.usable?'verified':'unverified'}">${esc(m.usable?'used':m.status)}</span></td><td>${f(m.scale)}</td><td>${f(m.offset)}</td></tr>`).join('')+'</table>';
- $('icount').textContent=S.ics.length+' channels';
- $('ics').innerHTML='<table class="tbl"><tr><th>IC</th><th>counts</th><th>time</th><th>preamp</th></tr>'+S.ics.map(c=>`<tr><td>${esc(c.ic)}</td><td>${esc(c.counts_pv)}</td><td>${esc(c.time_pv)}</td><td>${esc(c.preamp||'')}</td></tr>`).join('')+'</table>';
- $('snaps').innerHTML=S.snapshots.length?S.snapshots.map(s=>`<div class="mono">${esc(s.name)} - ${s.usable} controls usable, ${s.unmapped} unmapped, ${s.ics} ICs</div>`).join(''):'none (use the loop_real_snapshot tool on the beamline network)';
  if(S.dry_run)renderDry(S.dry_run);
 }
 function renderDry(D){
@@ -138,18 +137,22 @@ function showPop(el,pin){const d=DEVMAP[el.dataset.d];if(!d)return;const p=$('dp
  p.innerHTML=popHtml(d);p.style.display='block';if(pin)p.dataset.pin=el.dataset.d;const r=el.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
  p.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left-w-6<8?r.right+6:r.left-w-6))+'px';p.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top-10))+'px'}
 function hidePop(force){const p=$('dpop');if(force||!p.dataset.pin){p.style.display='none';p.dataset.pin=''}}
-function drow(d){DEVMAP[d.id]=d;const ok=d.status==='ok'||d.status==='partial';
+let ACC={};const SCOPES={};
+const accSt=ids=>{const n=ids.filter(i=>ACC[i]===true).length;return n===ids.length?'on':n===0?'off':'mix'};
+const accBtn=(key,ids,what)=>{SCOPES[key]=ids;const st=accSt(ids);return `<button type="button" class="acc ${st}" data-s="${esc(key)}" aria-label="${st==='on'?'allowed':st==='off'?'not allowed':'partly allowed'}: ${esc(what)}" title="${st==='on'?'ALLOWED (green tick)':st==='off'?'NOT allowed (red cross)':'some allowed'} - click to ${st==='on'?'forbid':'allow'} ${esc(what)}. BLADE refuses to move a device that is not ticked.">${st==='on'?'\u2713':st==='off'?'\u2717':'\u2013'}</button>`};
+function drow(d){DEVMAP[d.id]=d;SCOPES['d:'+d.id]=[d.id];const ok=d.status==='ok'||d.status==='partial';
  const val=ok?(d.kind==='motor'?esc(d.text==null?'':d.text):d.kind==='scaler'?f(d.value,3):esc(d.text)):(d.status==='not_synced'||d.status==='listed'?'':'<span class="bad" style="font-weight:600">'+esc(d.status.replace('_',' '))+'</span>');
- return `<tr><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td class="mute">${esc(d.pv)}</td><td class="val">${val}${d.kind==='scaler'&&d.text&&ok?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}</td><td>${esc(d.unit)}</td>`+
+ return `<tr class="${ACC[d.id]===true?'':'denied'}"><td>${accBtn('d:'+d.id,[d.id],d.label)}</td><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td class="mute">${esc(d.pv)}</td><td class="val">${val}${d.kind==='scaler'&&d.text&&ok?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}</td><td>${esc(d.unit)}</td>`+
   `<td><span class="info${ok?'':' off'}" tabindex="0" role="button" aria-label="information about ${esc(d.label)}" data-d="${esc(d.id)}">i</span></td></tr>`}
+function hid(h,cats,byH){const ids=[];cats.forEach(c=>byH[h][c.id].rows.forEach(r=>ids.push(r.id)));SCOPES['h:'+h]=ids;return ids}
 function drender(){
- if(!DV)return;const q=($('dfilter').value||'').toLowerCase();let n=0,tot=0;DEVMAP={};
+ if(!DV)return;const q=($('dfilter').value||'').toLowerCase();let n=0,tot=0;DEVMAP={};ACC=(DV.access&&DV.access.allowed)||{};
  const open=new Set([...document.querySelectorAll('#dtree details[open]')].map(e=>e.dataset.k));const first=!document.querySelector('#dtree details');
  const byH={};DV.categories.forEach(c=>c.devices.forEach(d=>{tot++;if(q&&!(d.label+' '+d.pv+' '+d.hutch).toLowerCase().includes(q))return;n++;((byH[d.hutch||'']=byH[d.hutch||'']||{})[c.id]=byH[d.hutch||''][c.id]||{label:c.label,rows:[]}).rows.push(d)}));
  const hs=Object.keys(byH).sort((a,b)=>(HUT.indexOf(a)<0?9:HUT.indexOf(a))-(HUT.indexOf(b)<0?9:HUT.indexOf(b)));
  $('dtree').innerHTML=hs.map(h=>{const cats=DV.categories.filter(c=>byH[h][c.id]),cnt=cats.reduce((a,c)=>a+byH[h][c.id].rows.length,0);
-  return `<details class="hut" data-k="h:${esc(h)}"${first||open.has('h:'+h)||q?' open':''}><summary>${esc(hlabel(h))} <span class="mono mute">${cnt}</span></summary>`+cats.map(c=>{const g=byH[h][c.id],k='c:'+h+':'+c.id;
-   return `<details class="cat" data-k="${esc(k)}"${first||open.has(k)||q?' open':''}><summary>${esc(g.label)} <span class="mono mute">${g.rows.length}</span></summary><table class="tbl"><tr><th>device</th><th>PV</th><th style="text-align:right">readback</th><th>unit</th><th></th></tr>`+g.rows.map(drow).join('')+'</table></details>'}).join('')+'</details>'}).join('');
+  return `<details class="hut" data-k="h:${esc(h)}"${first||open.has('h:'+h)||q?' open':''}><summary>${accBtn('h:'+h,hid(h,cats,byH),hlabel(h))}${esc(hlabel(h))} <span class="mono mute">${cnt}</span></summary>`+cats.map(c=>{const g=byH[h][c.id],k='c:'+h+':'+c.id;
+   return `<details class="cat" data-k="${esc(k)}"${first||open.has(k)||q?' open':''}><summary>${accBtn('c:'+h+':'+c.id,g.rows.map(r=>r.id),h?hlabel(h)+' / '+g.label:g.label)}${esc(g.label)} <span class="mono mute">${g.rows.length}</span></summary><table class="tbl"><tr><th title="green tick = BLADE may use / move it; red cross = it must leave it alone">use</th><th>device</th><th>PV</th><th style="text-align:right">readback</th><th>unit</th><th></th></tr>`+g.rows.map(drow).join('')+'</table></details>'}).join('')+'</details>'}).join('');
  $('dcount').textContent=(q?n+' of ':'')+tot+' devices';
  const act=DV.active,sh=DV.shown,S=DV.summary,J=DV.job||{};
  $('dpill').textContent=sh?(sh===act?'BLADE uses: ':'viewing older: ')+DV.utc+(S?' - '+S.ok+' ok'+(S.partial?', '+S.partial+' partial':'')+(S.unreachable?', '+S.unreachable+' unreachable':''):''):'not synced yet';
@@ -157,7 +160,7 @@ function drender(){
  const sel=$('dsnap');sel.innerHTML=DV.snapshots.length?DV.snapshots.map(x=>`<option value="${esc(x.name)}"${x.name===sh?' selected':''}>${esc(x.utc)}${x.name===act?(DV.pinned?' - pinned (in use)':' - latest (in use)'):''}</option>`).join(''):'<option>(none)</option>';
  $('duse').disabled=!sh||sh===act&&DV.pinned===sh;$('dlatest').disabled=!DV.pinned;$('draw').style.display=sh?'':'none';if(sh)$('draw').href='/api/devices/snapshot?name='+encodeURIComponent(sh);
  $('dsync').disabled=!drealmode||!!J.running;
- $('dstatus').textContent=J.running?`reading ${J.done}/${J.total} ...`:(J.error?'error: '+J.error:(drealmode?'':'switch to REAL BEAMLINE (left ribbon) to sync'));
+ $('dstatus').textContent=DV.access&&!DV.access.ok?'ACCESS LIST UNREADABLE - every device is treated as NOT allowed: '+DV.access.error:J.running?`reading ${J.done}/${J.total} ...`:(J.error?'error: '+J.error:(drealmode?'':'switch to REAL BEAMLINE (left ribbon) to sync'));
 }
 async function dload(){try{const r=await fetch('/api/devices/state'+(dview?'?snapshot='+encodeURIComponent(dview):''));DV=await r.json();drender();
   if(DV.job&&DV.job.running){if(!dwatch)dwatch=setInterval(dload,1000)}else if(dwatch){clearInterval(dwatch);dwatch=null;if(!DV.job.error){dview=null;dload()}}}catch(e){$('dstatus').textContent='error: '+e.message}}
@@ -166,6 +169,10 @@ $('dsync').onclick=async()=>{$('dsync').disabled=true;try{await rpost('/api/devi
 $('dsnap').onchange=()=>{dview=$('dsnap').value;dload()};$('dfilter').oninput=drender;
 $('duse').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:$('dsnap').value});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
 $('dlatest').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:null});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
+$('dtree').addEventListener('click',async e=>{const b=e.target.closest('.acc');if(!b)return;e.preventDefault();e.stopPropagation();
+ const ids=SCOPES[b.dataset.s]||[];if(!ids.length)return;const to=accSt(ids)!=='on';
+ if(to&&ids.length>1&&!confirm('Allow BLADE to use '+ids.length+' devices (green tick)?\nBLADE will then be permitted to move any of them that it can command in REAL BEAMLINE mode.'))return;
+ try{const r=await rpost('/api/devices/access',{ids,allowed:to});DV.access=r;drender()}catch(err){$('dstatus').textContent='error: '+err.message}});
 const dt=$('dtree');dt.addEventListener('mouseover',e=>{const i=e.target.closest('.info');if(i)showPop(i,false)});dt.addEventListener('mouseout',e=>{if(e.target.closest('.info'))hidePop(false)});
 dt.addEventListener('click',e=>{const i=e.target.closest('.info');if(i)showPop(i,true)});dt.addEventListener('focusin',e=>{const i=e.target.closest('.info');if(i)showPop(i,false)});dt.addEventListener('focusout',()=>hidePop(false));
 document.addEventListener('click',e=>{if(!e.target.closest('.info')&&!e.target.closest('#dpop'))hidePop(true)});document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePop(true)});

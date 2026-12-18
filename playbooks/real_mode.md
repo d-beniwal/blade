@@ -52,3 +52,16 @@ attenuators/filters/foils, ion chambers & scalers, detectors & cameras, shutters
   `devices.motor_meta(pv)`); "Use this one" / `devices_use(name)` pins an older snapshot, "Follow latest" releases it. Lives in the knowledge tree, not in git.
 - Values are the control system's own text (formatted with each record's display precision), as everywhere else in BLADE's read path.
 - Arming REAL mode still needs verified motor mappings, and the sync needs REAL mode: first verification therefore uses the panel, not this page.
+
+## Device access list (green tick / red cross)
+
+On the Devices page every device, category and hutch has a box: a green tick means BLADE may use / move it, a red cross means it must leave it alone. Ticking a category or hutch sets all
+devices inside it (the visible ones, when a filter is active); enabling more than one device asks for confirmation.
+
+- **Default deny, fail closed:** a device nobody ticked is red; a missing-but-empty list means all red; an unreadable or malformed `access.json` denies everything.
+- **Checked before every move:** `EpicsInstrument.set` calls `access.require_move(record)` right after the "is this a commandable control" check and before it reads or touches the motor, and
+  the list is re-read at every move, so un-ticking takes effect on the next move even while REAL mode is armed. A refusal is written to the command audit log (`why: access: ...`).
+- **Only a person changes it:** `POST /api/devices/access` needs the GUI edit header; there is deliberately no MCP tool that edits the list (`devices_access` is read-only), so an agent can not tick its own boxes.
+- **Stored per beamline:** `<knowledge>/<beamline>/devices/access.json`. Reads (the device sync) are not gated: they cannot move anything. Preflight reports `allowed` per control but does not block arming.
+- Only motors are ever moved; the boxes on scalers / cameras / status devices are recorded but have no effect on commands.
+

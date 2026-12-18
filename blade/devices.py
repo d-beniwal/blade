@@ -22,7 +22,7 @@ import os
 import threading
 import time
 from datetime import datetime, timezone
-from . import paths
+from . import paths, access
 from .instrument.readonly import validate_pv, ReadOnlyViolation
 
 # ---- categories --------------------------------------------------------------------------------------------------------------------------------------------
@@ -383,7 +383,7 @@ def state(twin=None, snapshot=None):
     twin = twin or beamline.twin()
     doc = load(snapshot, twin)
     return {"twin": twin, "snapshots": list_snapshots(twin), "active": active_name(twin), "pinned": pinned(twin), "shown": doc["name"] if doc else None,
-            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin, meta=True), "job": job()}
+            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin, meta=True), "job": job(), "access": access.state()}
 
 
 def commandable_records():
