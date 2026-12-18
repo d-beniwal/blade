@@ -477,6 +477,8 @@ class EpicsInstrument(EpicsReader):
             from .. import history
             e = self.map[name]
             history.record({rec: (rb - e.offset) / e.scale}, "m", bl=self.twin)
+            from .. import devices
+            devices.note_live({rec: (rb - e.offset) / e.scale}, self.twin)
         except Exception:
             pass
         return rb

@@ -15,7 +15,7 @@ import json
 # (id, path, label, icon paths, {mode: status shown under the label and in the page's own status pill})
 TABS = [
     ("vbl", "/vbl", "Virtual Beamline", '<path d="M2 12h6M8 6v12M12 6v4M12 14v4M12 12h5"/><rect x="17" y="8" width="5" height="8" rx="1"/>',
-     {"sim": "simulator", "real": "simulator view - controls locked"}),
+     {"sim": "simulator", "real": "camera = simulator; controls move real devices"}),
     ("loop", "/devices", "Devices", '<path d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>',
      {"sim": "cached device sync", "real": "LIVE: sync reads the devices"}),
     ("physics", "/physics", "Physics", '<path d="M2 12c3-8 5-8 8 0s5 8 8 0c1-2 2-3 4-3"/><path d="M2 20h20" opacity=".5"/>',

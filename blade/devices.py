@@ -254,6 +254,7 @@ def sync(read_pv, twin=None, source="epics", mode="REAL BEAMLINE", note="", comm
             _JOB["phase"] = "saving"
         name = _save(doc, twin)
         doc["name"] = name
+        clear_live(twin)                                       # a fresh sync is newer than every live readback
         try:                                                   # the motor readbacks of this sync feed the history (only values that changed are stored)
             history.record(reads, "y", bl=twin)
         except Exception:
@@ -290,6 +291,48 @@ def start(read_pv, **kw):
 def cache_dir(beamline=None):
     d = paths.knowledge_dir("devices", beamline) / "snapshots"
     return d
+
+
+# ---- live readbacks: motors BLADE moved (or the tracker saw move) AFTER the shown snapshot --------------------------------------------------------------------------
+_LIVE = {}                                                   # beamline -> {motor record: (RBV, unix time)}; memory only (the durable trail is blade/history.py)
+
+
+def note_live(values, twin=None, t=None):
+    """Remember fresh motor readbacks {record: RBV} so the Devices page shows them without a full sync. Memory only; a new sync replaces them."""
+    from . import beamline
+    twin = twin or beamline.twin()
+    t = time.time() if t is None else t
+    with _LOCK:
+        d = _LIVE.setdefault(twin, {})
+        for rec, v in values.items():
+            if v is not None:
+                d[rec] = (float(v), t)
+
+
+def live(twin=None):
+    """{motor record: RBV} of the live overlay (newest known)."""
+    from . import beamline
+    twin = twin or beamline.twin()
+    with _LOCK:
+        return {k: v[0] for k, v in _LIVE.get(twin, {}).items()}
+
+
+def clear_live(twin=None):
+    from . import beamline
+    with _LOCK:
+        _LIVE.pop(twin or beamline.twin(), None)
+
+
+def _overlay(cats, twin):
+    """Put the live readbacks over the snapshot values (motors only), marking them live."""
+    lv = live(twin)
+    if not lv:
+        return cats
+    for c in cats:
+        for d in c["devices"]:
+            if d.get("kind") == "motor" and d.get("pv") in lv:
+                d["value"], d["text"], d["live"] = lv[d["pv"]], f"{lv[d['pv']]:g}", True
+    return cats
 
 
 def _save(doc, twin):
@@ -403,7 +446,7 @@ def state(twin=None, snapshot=None):
     twin = twin or beamline.twin()
     doc = load(snapshot, twin)
     return {"twin": twin, "snapshots": list_snapshots(twin), "active": active_name(twin), "pinned": pinned(twin), "shown": doc["name"] if doc else None,
-            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin, meta=True), "job": job(), "access": access.state()}
+            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": _overlay(display(doc, twin, meta=True), twin) if snapshot is None else display(doc, twin, meta=True), "job": job(), "access": access.state()}
 
 
 def commandable_records(inst=None):

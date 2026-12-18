@@ -1,6 +1,6 @@
 """Local web GUI (stdlib + numpy): the virtual beamline (/ and /vbl), the read-only sync & loop (/loop), the beamline twin of any profile (/twin), the physics catalogue (/physics) and the local
 knowledge base (/kb: procedures, log images, log text; read-only).
-Mode (2026-12-17): SIMULATION by default; the ribbon's switch (blade/nav.py -> /api/mode*) can arm REAL BEAMLINE mode (blade/mode.py). In REAL mode /loop reads the real devices (/api/loop/read) and proposes; /vbl only changes the SIMULATED session (runs/vbl/) and its commanding endpoints are refused. No GUI page commands the real beamline yet (next step).
+Mode (2026-12-17): SIMULATION by default; the ribbon's switch (blade/nav.py -> /api/mode*) can arm REAL BEAMLINE mode (blade/mode.py). In REAL mode /loop reads the real devices (/api/loop/read) and proposes; /vbl's simulator endpoints (/api/vbl/set ...) are refused; its control panels use /api/real/set (blade/real_controls.py: one ticked device, the gated write path, readback pushed to the Devices page).
 Run:  python -I gui.py [--port 8765]   then open http://localhost:8765  (virtual beamline: /vbl, twin viewer: /twin, physics: /physics, knowledge base: /kb)"""
 import json
 import mimetypes
@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from . import paths as _paths
 from . import config as cfg
 from . import twin_api, edit_api, kb_curate
-from . import vbl_api, loop_api, devices, access, real_support, history, checkpoints, pending, mode as bmode, beamline as bbl
+from . import real_controls, vbl_api, loop_api, devices, access, real_support, history, checkpoints, pending, mode as bmode, beamline as bbl
 from . import kb_api, nav
 from .vbl import physics_doc
 
@@ -88,6 +88,11 @@ class H(BaseHTTPRequestHandler):
             return self._send({**bbl.status(), "mode": bmode.current()})
         if u.path == "/api/loop/state":
             return self._send(loop_api.state(q.get("twin")))
+        if u.path == "/api/real/controls":              # REAL mode: the mapped controls with their real record, tick and latest real value (memory only: no network read)
+            try:
+                return self._send(real_controls.listing())
+            except bmode.ModeError as e:
+                return self._send({"error": str(e)}, code=409)
         if u.path == "/api/vbl/state":
             return self._send(vbl_api.state_payload(reveal=q.get("reveal") == "1"))
         if u.path == "/api/vbl/pinalign":              # live status of the pin -> rotation-axis alignment job (simulator only)
@@ -168,11 +173,6 @@ class H(BaseHTTPRequestHandler):
                 except edit_api.EditError as e:
                     return self._send({"error": str(e)}, code=403)
                 return self._send(bbl.set_current(body.get("id", "")))
-            if u.path == "/api/mode/stop":                              # OPERATOR STOP: disarm + stop the motors. Local-only header guard, no confirmation (a stop must never be hard to press)
-                try:
-                    edit_api.check_request(self.headers)
-                except edit_api.EditError as e:
-                    return self._send({"error": str(e)}, code=403)
             if u.path.startswith("/api/pending/"):                      # the temporary Pending page: answers are typed by a person (local + header); nothing here can reach the beamline
                 try:
                     edit_api.check_request(self.headers)
@@ -188,6 +188,11 @@ class H(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self._send({"error": str(e)}, code=400)
                 return self._send({"error": "unknown pending endpoint"}, code=404)
+            if u.path == "/api/mode/stop":                              # OPERATOR STOP: disarm + stop the motors. Local-only header guard, no confirmation (a stop must never be hard to press)
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
                 return self._send(bmode.emergency_stop("GUI STOP button"))
             if u.path in ("/api/mode/preflight", "/api/mode/set"):       # same local-only + header guard as the editors: a page on another site must not be able to arm the beamline
                 try:
@@ -211,6 +216,18 @@ class H(BaseHTTPRequestHandler):
                     return self._send({"error": f"{e}. Switch to REAL BEAMLINE in the left ribbon to sync the devices."}, code=409)
                 except (RuntimeError, ValueError) as e:
                     return self._send({"error": str(e)}, code=409)
+            if u.path in ("/api/real/set", "/api/real/refresh"):    # REAL mode manual controls of the Virtual Beamline page: a person (edit header) moves ONE ticked device
+                try:
+                    edit_api.check_request(self.headers)
+                    if u.path == "/api/real/refresh":
+                        return self._send(real_controls.refresh())
+                    return self._send(real_controls.move(str(body.get("name", "")), body.get("value")))
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                except bmode.ModeError as e:
+                    return self._send({"error": f"{e}. Switch to REAL BEAMLINE in the left ribbon."}, code=409)
+                except Exception as e:                      # MoveRefused / AccessDenied / MoveFailed / NotArmed / ValueError: the message says why; nothing was moved unless it says so
+                    return self._send({"error": f"{type(e).__name__}: {e}"}, code=409)
             if u.path in ("/api/loop/read", "/api/loop/propose"):       # reading the real devices needs REAL mode; same guard (it is a network action)
                 try:
                     edit_api.check_request(self.headers)
@@ -245,7 +262,7 @@ class H(BaseHTTPRequestHandler):
                     return self._send({"error": str(e.args[0] if isinstance(e, KeyError) else e)}, code=409)
             if bmode.is_real() and u.path in ("/api/vbl/set", "/api/vbl/pinalign/start"):
                 return self._send({"error": "REAL BEAMLINE mode: the Virtual Beamline page shows the SIMULATOR, so its controls are disabled here (they would otherwise move the real stage "
-                                            "while showing simulated values). Use the MCP tools or Sync & Loop; switch back to SIMULATION to use this page."}, code=409)
+                                            "while showing simulated values). The control panels use /api/real/set instead; switch back to SIMULATION to use the simulator."}, code=409)
             if u.path == "/api/loop/dryrun":            # a stand-in SIMULATOR plays the real beamline; nothing real is touched
                 return self._send(loop_api.dry_run(body))
             if u.path == "/api/vbl/set":

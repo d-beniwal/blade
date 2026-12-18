@@ -172,6 +172,11 @@ class Tracker:
                     out[rec] = float(v)
             except Exception:
                 continue
+        try:
+            from . import devices
+            devices.note_live(out, self.inst.twin)           # the Devices page follows the tracker (also moves made by MCP tools / other plans)
+        except Exception:
+            pass
         return record(out, "t", bl=self.inst.twin)
 
     def _run(self):

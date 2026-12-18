@@ -144,9 +144,9 @@ function hidePop(force){const p=$('dpop');if(force||!p.dataset.pin){p.style.disp
 let ACC={};const SCOPES={};
 const accSt=ids=>{const n=ids.filter(i=>ACC[i]===true).length;return n===ids.length?'on':n===0?'off':'mix'};
 const accBtn=(key,ids,what)=>{SCOPES[key]=ids;const st=accSt(ids);return `<button type="button" class="acc ${st}" data-s="${esc(key)}" aria-label="${st==='on'?'allowed':st==='off'?'not allowed':'partly allowed'}: ${esc(what)}" title="${st==='on'?'ALLOWED (green tick)':st==='off'?'NOT allowed (red cross)':'some allowed'} - click to ${st==='on'?'forbid':'allow'} ${esc(what)}. BLADE refuses to move a device that is not ticked.">${st==='on'?'\u2713':st==='off'?'\u2717':'\u2013'}</button>`};
-function drow(d){DEVMAP[d.id]=d;SCOPES['d:'+d.id]=[d.id];const ok=d.status==='ok'||d.status==='partial';
+function drow(d){DEVMAP[d.id]=d;SCOPES['d:'+d.id]=[d.id];const ok=d.status==='ok'||d.status==='partial'||!!d.live;
  const val=ok?(d.kind==='motor'?esc(d.text==null?'':d.text):d.kind==='scaler'?f(d.value,3):esc(d.text)):(d.status==='not_synced'||d.status==='listed'?'':'<span class="bad" style="font-weight:600">'+esc(d.status.replace('_',' '))+'</span>');
- return `<tr class="${ACC[d.id]===true?'':'denied'}"><td>${accBtn('d:'+d.id,[d.id],d.label)}</td><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td class="mute">${esc(d.pv)}</td><td class="val">${val}${d.kind==='scaler'&&d.text&&ok?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}</td><td>${esc(d.unit)}</td>`+
+ return `<tr class="${ACC[d.id]===true?'':'denied'}"><td>${accBtn('d:'+d.id,[d.id],d.label)}</td><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td class="mute">${esc(d.pv)}</td><td class="val">${val}${d.live?' <span class="mute" style="font-weight:400;font-size:10px" title="live readback after the shown snapshot (a move from the Virtual Beamline page / MCP, or the tracker)">live</span>':''}${d.kind==='scaler'&&d.text&&ok?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}</td><td>${esc(d.unit)}</td>`+
   `<td><span class="info${ok?'':' off'}" tabindex="0" role="button" aria-label="information about ${esc(d.label)}" data-d="${esc(d.id)}">i</span></td></tr>`}
 function hid(h,cats,byH){const ids=[];cats.forEach(c=>byH[h][c.id].rows.forEach(r=>ids.push(r.id)));SCOPES['h:'+h]=ids;return ids}
 function drender(){
@@ -168,6 +168,7 @@ function drender(){
 }
 async function dload(){try{const r=await fetch('/api/devices/state'+(dview?'?snapshot='+encodeURIComponent(dview):''));DV=await r.json();drender();
   if(DV.job&&DV.job.running){if(!dwatch)dwatch=setInterval(dload,1000)}else if(dwatch){clearInterval(dwatch);dwatch=null;if(!DV.job.error){dview=null;dload()}}}catch(e){$('dstatus').textContent='error: '+e.message}}
+setInterval(()=>{if(drealmode&&!dview&&!(DV&&DV.job&&DV.job.running)&&!document.querySelector('#dpop:hover'))dload()},3000);
 function devPaint(m){drealmode=m.mode==='REAL BEAMLINE';drender();if(typeof cpPaint==='function')cpPaint()}
 $('dsync').onclick=async()=>{$('dsync').disabled=true;try{await rpost('/api/devices/sync',{});dview=null;if(!dwatch)dwatch=setInterval(dload,1000);dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
 $('dsnap').onchange=()=>{dview=$('dsnap').value;dload()};$('dfilter').oninput=drender;

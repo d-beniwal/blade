@@ -109,3 +109,8 @@ what resolves where. With nothing configured the fallback is an empty, git-ignor
 
 Everything for one run is in `runs/<id>/`: `events.jsonl`, `state.json`, `frames/`, `outputs/`, `raw/`, `figures/`, `logs/`, `report/`; the loop writes `runs/loop/{snapshots,frames,dryrun}/`.
 Only `runs/CURRENT` (a pointer) lives directly in `runs/`.
+
+
+### Manual controls in REAL BEAMLINE mode
+
+In REAL mode the control panels of the **Virtual Beamline** page (sample stage, slits, lenses, camera stages) move the real devices and show their real readbacks. A green frame / tick means the device is ticked on the **Devices** page and can be commanded; faded controls are read-only (undulator, mono, foil, shutters) or not ticked. Every move goes through the same gated path as the MCP tools (tick, soft limits, 10 mm travel limit, one plan at a time, 30 s run / 10 s rest), is read back, and the new value appears on the Devices page (marked *live*) without a new sync. The camera view, ion chambers and pin panel on that page still show the simulator.
