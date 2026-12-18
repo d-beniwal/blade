@@ -8,7 +8,9 @@ Simulation/offline only - no test touches hardware.
 Exit status is 0 only if every selected test passed."""
 import argparse
 import json
+import os
 import subprocess
+import tempfile
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 def run(path, timeout):
     t0 = time.time()
     try:
-        p = subprocess.run([sys.executable, "-I", str(path)], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run([sys.executable, "-I", str(path)], cwd=ROOT, capture_output=True, text=True, timeout=timeout,
+                           env={**os.environ, "BLADE_HOME": tempfile.mkdtemp(prefix="blade_home_"), "BLADE_TRACK_S": "0"})      # tests never touch the real ~/.blade
         status, out = ("pass" if p.returncode == 0 else "FAIL"), p.stdout + p.stderr
     except subprocess.TimeoutExpired as e:
         status, out = "TIMEOUT", (e.stdout or b"").decode() if isinstance(e.stdout, bytes) else (e.stdout or "")

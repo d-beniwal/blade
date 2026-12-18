@@ -56,7 +56,10 @@ svg.plot text{fill:var(--mute);font:10px var(--mono)}
 .sec[open]>summary{margin-bottom:5px}.sec>summary:hover{color:var(--ink)}.sec>summary .hint{text-transform:none;letter-spacing:0;font-weight:400}
 .pinres{font:11.5px/1.4 var(--mono);margin:2px 0}
 .fitres{font:11.5px/1.4 var(--mono);margin-top:4px}.fitres b{color:var(--acc)}
-html[data-real] .wrap>*:not(.top):not(.real-only){opacity:.5;pointer-events:none}
+html[data-real] .wrap>*:not(.top):not(.real-only):not(#actcard){opacity:.5;pointer-events:none}
+#acts button.real-no,#gscan.real-no{background:var(--bad);color:#fff;border-color:var(--bad)}
+#acts button.real-no:hover{filter:brightness(1.1)}
+.gs input,.gs select{font:inherit}
 </style></head><body>
 <div class="wrap">
 <div class="card top"><h1>BLADE virtual beamline</h1><span class="pill sim" data-section-status="vbl-pill" title="This page always shows the beamline twin's SIMULATOR; the global mode is in the left ribbon">SIMULATION</span>
@@ -64,10 +67,11 @@ html[data-real] .wrap>*:not(.top):not(.real-only){opacity:.5;pointer-events:none
  <label class="mute">scenario <select id="scenario"></select></label><label class="mute">seed <input id="seed" type="number" value="0" style="width:64px"></label><button id="reset" class="pri">reset session</button>
  <label class="mute"><input type="checkbox" id="reveal"> show answers (truth)</label>
  <label class="mute">theme <select id="theme"></select></label></div>
-<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on: this page shows the SIMULATOR, so its controls are locked (they would otherwise move the real stage while showing simulated values). Use the MCP tools or Sync &amp; Loop; switch back to SIMULATION in the left ribbon to use this page.</div>
+<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on. The camera view and the control panels below still show the SIMULATOR and are locked. The <b>Operator actions</b> card acts on the REAL devices: a <span style="background:#fff;color:var(--bad);border-radius:4px;padding:0 5px">red</span> button cannot run on the real beamline (click it to see why); the device scan and find pin / centre pin run for real, are checked before the first move, and save a checkpoint before and after (restore from the Devices page).</div>
 
-<div class="card"><h2>Operator actions (scans &amp; procedures) <span class="mute" style="text-transform:none;letter-spacing:0">- hover a button for what it does</span></h2>
+<div class="card" id="actcard"><h2>Operator actions (scans &amp; procedures) <span class="mute" style="text-transform:none;letter-spacing:0">- hover a button for what it does</span></h2>
   <div class="row"><label class="mute" data-tip="Absorption edge used by 'E scan' and 'calibrate energy': picks the foil that goes into the beam and the energy range that is scanned.">edge (foil) <select id="edge"></select></label></div>
+  <div class="row gs"><b class="mute">device scan</b><label class="mute">control <select id="gsc" style="max-width:190px"></select></label><label class="mute">from <input id="gs0" type="number" step="any" value="-1" style="width:70px"></label><label class="mute">to <input id="gs1" type="number" step="any" value="1" style="width:70px"></label><label class="mute">points <input id="gsn" type="number" value="21" min="2" max="500" style="width:56px"></label><label class="mute">detector <input id="gsd" list="gsdl" value="icB1" style="width:110px"></label><datalist id="gsdl"><option>icB1</option><option>icB2</option><option>icC1</option><option>icE3</option><option>cam_sum:gh1</option><option>mu_t</option></datalist><label class="mute" title="real mode: wait after each move so the scaler finishes a fresh count">dwell <input id="gsw" type="number" step="any" value="1" style="width:50px">s</label><button id="gscan" data-tip="Step ONE control from 'from' to 'to' and read the detector at every point (simulator, or the REAL motor and scalers in REAL BEAMLINE mode: then the whole scan is vetted first - device ticked on the Devices page, mapping, soft limits - and the device state is checkpointed before and after).">scan</button></div>
   <div class="btns" id="acts"></div>
   <svg class="plot" id="plot" viewBox="0 0 600 170" preserveAspectRatio="none" style="margin-top:5px;display:none"></svg><pre id="actout" style="margin-top:4px;max-height:140px"></pre></div>
 <div class="main">
@@ -121,7 +125,7 @@ function setTheme(c){themeChoice=c;document.documentElement.setAttribute('data-t
 $('theme').innerHTML=THEMES.map(([k,l])=>`<option value="${k}">${l}</option>`).join('');$('theme').value=themeChoice;$('theme').onchange=()=>setTheme($('theme').value);
 
 let S=null,building=true;const setters={};
-async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const j=await r.json();if(j.error)throw new Error(j.error);return j}
+async function api(path,body){const r=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Blade-Edit':'1'},body:JSON.stringify(body)}:{});const j=await r.json();if(j.error)throw new Error(j.error);return j}
 const FLUX=['und.gap','hem.energy','hem.th1_offset','hem.th2_offset','steer.xp','steer.yp','ring.current','foilB.pos','attenB.pos','attenC.pos'];
 const TOGGLES=['shutter_a','fsB','fsE'];
 const SAM=['samE.x','samE.y','samE.z','samE.ry','samE.aerox','samE.rx','samE.rz'];
@@ -271,7 +275,20 @@ const ACTS=[
  ['focus camera','vbl_focus_camera',()=>({camera:cam()}),'Scans the camera objective focus motor and maximises the edge sharpness (mean gradient) of the beam footprint.'],
  ['describe view (edges)','vbl_describe_view',()=>({camera:cam()}),'Not a measurement: explains which aperture defines each side of the footprint, its edge blur in pixels and the beam size/position. A slit near the camera gives a crisp edge, a far-upstream one (WB) a blurry edge.'],
  ['full startup sequence','vbl_startup_sequence',()=>({}),'Runs the whole start-of-beamtime logbook sequence: gap, Th2, energy calibration, camera into the beam, steering, E-slit alignment. Takes a while and changes many controls.']];
-for(const [label,name,args,tp] of ACTS){const b=document.createElement('button');b.textContent=label;b.dataset.tip=tp;b.onclick=async()=>{b.disabled=true;$('actout').textContent='▶ '+label+' … running';try{const r=await api('/api/vbl/tool',{name,args:args()});show(r,label+' ('+name+')');await refresh(true)}catch(e){$('actout').textContent=e.message}b.disabled=false};$('acts').append(b)}
+const isReal=()=>document.documentElement.hasAttribute('data-real');let SUPPORT={};
+const noReal=name=>{const t=SUPPORT[name];return isReal()&&t&&!t.real?t.reason:null};
+const ACTBTN=[];
+for(const [label,name,args,tp] of ACTS){const b=document.createElement('button');b.textContent=label;b.dataset.tip=tp;b.dataset.tool=name;b.dataset.tip0=tp;
+ b.onclick=async()=>{const why=noReal(name);if(why){$('actout').textContent='✗ '+label+' ('+name+') cannot run on the REAL beamline\n'+why;return}
+  b.disabled=true;$('actout').textContent='▶ '+label+' … running';try{const r=await api('/api/vbl/tool',{name,args:args()});show(r,label+' ('+name+')');await refresh(true)}catch(e){$('actout').textContent=e.message}b.disabled=false};$('acts').append(b);ACTBTN.push(b)}
+async function loadControls(){try{const r=await api('/api/vbl/tool',{name:'vbl_list_controls',args:{}});const real=isReal();const names=Object.keys(r).filter(k=>!real||r[k].real_commandable);
+  const cur=$('gsc').value;$('gsc').innerHTML=names.map(k=>`<option value="${k}">${k} (${r[k].unit})</option>`).join('')||'<option value="">(no commandable control)</option>';if(cur&&names.includes(cur))$('gsc').value=cur}catch(e){$('gsc').innerHTML='<option value="">'+e.message+'</option>'}}
+function paintActs(){const real=isReal();ACTBTN.forEach(b=>{const why=noReal(b.dataset.tool);b.classList.toggle('real-no',!!why);b.dataset.tip=why?'RED: cannot run on the real beamline - click to see why. ('+b.dataset.tip0.slice(0,90)+'...)':b.dataset.tip0});
+  $('gscan').classList.toggle('real-no',false);loadControls()}
+async function loadSupport(){try{SUPPORT=(await api('/api/vbl/support')).tools}catch(e){SUPPORT={}}paintActs()}
+$('gscan').onclick=async()=>{const c=$('gsc').value;if(!c)return;const why=noReal('vbl_scan');if(why){$('actout').textContent='✗ '+why;return}
+ $('gscan').disabled=true;$('actout').textContent='▶ scan of '+c+' … running';try{const r=await api('/api/vbl/tool',{name:'vbl_scan',args:{control:c,start:+$('gs0').value,stop:+$('gs1').value,n:+$('gsn').value,detector:$('gsd').value||'icB1',dwell_s:+$('gsw').value}});show(r,'scan of '+c);await refresh(true)}catch(e){$('actout').textContent=e.message}$('gscan').disabled=false};
+window.addEventListener('blade-mode',()=>setTimeout(paintActs,50));loadSupport()
 
 /* ---------------------------------------------------------------- generic XY plot */
 function plotXY(svg,{x,y,fit,centre,marks,xlabel,ylabel}){

@@ -13,7 +13,7 @@ import threading
 from dataclasses import dataclass
 from typing import Callable
 
-MODULES = ["blade.core_tools", "blade.procedures.tools", "blade.analysis.tools", "blade.loop.tools"]     # import paths of the modules that declare tools - add a new capability module here
+MODULES = ["blade.core_tools", "blade.procedures.tools", "blade.analysis.tools", "blade.loop.tools", "blade.history_tools"]     # import paths of the modules that declare tools - add a new capability module here
 
 TOOLS = {}          # name -> Tool
 PLAYBOOKS = {}      # module -> Path of its playbook (markdown)

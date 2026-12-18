@@ -22,7 +22,7 @@ import os
 import threading
 import time
 from datetime import datetime, timezone
-from . import paths, access
+from . import paths, access, history
 from .instrument.readonly import validate_pv, ReadOnlyViolation
 
 # ---- categories --------------------------------------------------------------------------------------------------------------------------------------------
@@ -219,6 +219,7 @@ def sync(read_pv, twin=None, source="epics", mode="REAL BEAMLINE", note="", comm
             raise RuntimeError("a device sync is already running")
         _JOB.update(running=True, done=0, total=len(inv["devices"]), phase="reading", error=None, result=None, started=time.time())
     try:
+        reads = {}
         out_cats, counts, comm = [], {"ok": 0, "partial": 0, "no_response": 0, "error": 0, "listed": 0}, set(commandable)
         for c in inv["categories"]:
             rows = []
@@ -227,6 +228,8 @@ def sync(read_pv, twin=None, source="epics", mode="REAL BEAMLINE", note="", comm
                 if d["kind"] == "motor" and d["pv"] in comm:
                     r["commandable"] = True
                 counts[r["status"]] = counts.get(r["status"], 0) + 1
+                if d["kind"] == "motor" and (r.get("values") or {}).get("RBV") is not None:
+                    reads[d["pv"]] = r["values"]["RBV"]
                 rows.append(r)
                 with _LOCK:
                     _JOB["done"] += 1
@@ -238,6 +241,10 @@ def sync(read_pv, twin=None, source="epics", mode="REAL BEAMLINE", note="", comm
             _JOB["phase"] = "saving"
         name = _save(doc, twin)
         doc["name"] = name
+        try:                                                   # the motor readbacks of this sync feed the history (only values that changed are stored)
+            history.record(reads, "y", bl=twin)
+        except Exception:
+            pass
         res = {"name": name, "utc": doc["utc"], "summary": doc["summary"], "snapshot": doc}
         with _LOCK:
             _JOB.update(result=res, phase="done")
@@ -386,8 +393,11 @@ def state(twin=None, snapshot=None):
             "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin, meta=True), "job": job(), "access": access.state()}
 
 
-def commandable_records():
-    """Motor records BLADE's REAL mode can move for the active profile (only for marking them in a snapshot)."""
+def commandable_records(inst=None):
+    """Motor records BLADE's REAL mode can move (only for marking them in a snapshot): with an instrument, every control it can command (station motors + mapped motors);
+    without, the active profile's five station motors. Being commandable is not permission: that is the green tick (blade/access.py)."""
+    if inst is not None:
+        return {rec for _, rec in inst.writable_controls.values()}
     from . import config as cfg
     return {cfg.MOTOR_PVS[r] for r in ("omega", "x", "y", "z", "base") if r in cfg.MOTOR_PVS}
 
@@ -396,7 +406,7 @@ def sync_real(background=False, note=""):
     """Sync from the armed REAL instrument (GET-only gate). Raises mode.ModeError in SIMULATION: this page never reads the real beamline unless the global mode says REAL."""
     from . import mode
     inst = mode.real_instrument()
-    kw = dict(source=inst.name, mode=mode.current(), note=note, commandable=commandable_records(), twin=inst.twin)
+    kw = dict(source=inst.name, mode=mode.current(), note=note, commandable=commandable_records(inst), twin=inst.twin)
     if background:
         start(inst.read_pv, **kw)
         return {"started": True, **job()}

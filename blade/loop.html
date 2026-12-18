@@ -33,7 +33,7 @@ details.hut{border:1px solid var(--line);border-radius:8px;margin:0 0 8px}detail
 details.hut[open]>summary{border-radius:8px 8px 0 0}details.hut>details.cat{margin:6px 8px}
 .info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border:1.5px solid var(--acc);border-radius:50%;color:var(--acc);font:700 10px/1 Georgia,serif;font-style:italic;cursor:pointer;user-select:none}
 .info:hover,.info:focus{background:var(--acc);color:var(--panel);outline:none}.info.off{border-color:var(--bad);color:var(--bad)}
-#dtree .tbl{table-layout:fixed}#dtree .tbl th:nth-child(1){width:36px}#dtree .tbl th:nth-child(2){width:38%}#dtree .tbl th:nth-child(3){width:24%}#dtree .tbl th:nth-child(4){width:22%}#dtree .tbl th:nth-child(5){width:10%}#dtree .tbl th:nth-child(6){width:28px}#dtree .tbl td{overflow:hidden;text-overflow:ellipsis}
+#dtree .tbl{table-layout:fixed}#dtree .tbl th:nth-child(1){width:44px}#dtree .tbl th:nth-child(2){width:38%}#dtree .tbl th:nth-child(3){width:24%}#dtree .tbl th:nth-child(4){width:22%}#dtree .tbl th:nth-child(5){width:10%}#dtree .tbl th:nth-child(6){width:34px}#dtree .tbl td:first-child,#dtree .tbl td:last-child{overflow:visible;text-overflow:clip}#dtree .tbl td{overflow:hidden;text-overflow:ellipsis}
 #dpop{position:fixed;display:none;z-index:60;max-width:380px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--acc);border-radius:8px;padding:8px 10px;box-shadow:0 6px 24px #0006;font-size:11.5px}
 #dpop table{border-collapse:collapse;margin-top:4px}#dpop td{padding:1px 8px 1px 0;vertical-align:top;font-family:var(--mono)}#dpop td:first-child{color:var(--mute);white-space:nowrap}
 .acc{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border-radius:4px;border:1.5px solid;font:700 12px/1 system-ui;cursor:pointer;vertical-align:middle;margin-right:6px}
@@ -52,6 +52,10 @@ tr.denied td:not(:first-child){opacity:.62}
   <input id="dfilter" placeholder="filter devices / PVs" style="width:170px"><span class="mute" id="dstatus"></span></div>
  <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. Devices are grouped by hutch, then by category; the table shows readbacks. Hover or click the <b>i</b> of a device for all its stored metadata. <b>Access:</b> the box on each device, group and hutch is a safeguard &mdash; a <span class="acc on" style="cursor:default;margin:0">&#10003;</span> green tick means BLADE may use / move it, a <span class="acc off" style="cursor:default;margin:0">&#10007;</span> red cross means it must leave it alone (default: red). Before every real move BLADE checks that the device is ticked. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
  <div id="dtree"></div><div id="dpop" role="tooltip"></div></div>
+<div class="card" id="cpcard"><h2>Checkpoints &amp; history <span class="mono mute" id="cpcount"></span></h2>
+ <div class="row"><button id="cpnew" disabled title="reads every commandable device and stores its state (nothing moves)">Create checkpoint now</button><span class="mute" id="cpstat"></span></div>
+ <div class="mute" style="margin:5px 0">BLADE stores the state of every device it can command <b>before and after each real scan</b> (and on demand). <b>Preview</b> shows what a restore would move; <b>Restore</b> moves the devices back &mdash; only in REAL BEAMLINE mode, only devices ticked above, and the whole restore is refused up front if any move fails a check. A checkpoint is taken automatically before and after a restore. Readback changes are logged continuously (only changes are stored) in <span class="mono">~/.blade</span>.</div>
+ <div id="cplist"></div><pre id="cpplan" style="display:none;margin-top:6px;white-space:pre-wrap"></pre></div>
 <details id="loopdet" class="card"><summary style="cursor:pointer;font-weight:700">Sync &amp; Loop - bring the simulator in line with the beamline and propose changes</summary>
 <div class="banner" id="banner">The loop only READS the beamline and PROPOSES - in either mode. Real values enter the simulator only through verified PV mappings - nothing is guessed.</div>
 <div class="card"><h2>The loop</h2><div>read PVs (+1 frame) &rarr; <b>sync</b> the simulator &rarr; <b>estimate</b> hidden offsets from scans/frames &rarr; <b>propose</b> by running a procedure on a copy &rarr; a person applies &rarr; read again. Playbook: <span class="mono">playbooks/loop.md</span>.</div></div>
@@ -132,8 +136,8 @@ const hlabel=h=>h?(h==='SRC'?'Source / front end':'Hutch '+h):'General (no hutch
 function flat(o,pre,out){for(const k in o){const v=o[k];if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,pre+k+' ',out);else out.push([pre+k,v])}return out}
 let DEVMAP={};
 function popHtml(d){const rows=[['PV',d.pv],['status',d.status.replace('_',' ')]];if(d.also_in&&d.also_in.length)rows.push(['also listed under',d.also_in.join(', ')]);if(d.missing_fields&&d.missing_fields.length)rows.push(['fields not read',d.missing_fields.join(', ')]);
- flat(d.meta||{},'',rows);return `<b>${esc(d.label)}</b><table>`+rows.filter(r=>r[0]!=='note'&&!/ note$/.test(r[0])).map(r=>`<tr><td>${esc(r[0].replace(/_/g,' '))}</td><td>${r[1]==null?'<span class="mute">-</span>':esc(r[1])}</td></tr>`).join('')+'</table>'}
-function showPop(el,pin){const d=DEVMAP[el.dataset.d];if(!d)return;const p=$('dpop');if(pin&&p.dataset.pin===el.dataset.d&&p.style.display==='block'){hidePop(true);return}
+ flat(d.meta||{},'',rows);if(d._hist&&d._hist.length)d._hist.slice(-5).reverse().forEach(h=>rows.push(['changed '+new Date(h.t*1000).toISOString().slice(0,19).replace('T',' ')+' ('+({m:'BLADE move',c:'checkpoint',y:'sync',t:'tracker'}[h.src]||h.src)+')',h.v]));else if(d._hist)rows.push(['value changes recorded','none yet']);return `<b>${esc(d.label)}</b><table>`+rows.filter(r=>r[0]!=='note'&&!/ note$/.test(r[0])).map(r=>`<tr><td>${esc(r[0].replace(/_/g,' '))}</td><td>${r[1]==null?'<span class="mute">-</span>':esc(r[1])}</td></tr>`).join('')+'</table>'}
+function showPop(el,pin){const d=DEVMAP[el.dataset.d];if(!d)return;const p=$('dpop');if(d.kind==='motor'&&!d._h){d._h=1;fetch('/api/devices/history?id='+encodeURIComponent(d.id)+'&limit=5').then(r=>r.json()).then(j=>{d._hist=j.changes||[];if(p.dataset.cur===d.id&&p.style.display==='block')p.innerHTML=popHtml(d)}).catch(()=>{})}p.dataset.cur=d.id;if(pin&&p.dataset.pin===el.dataset.d&&p.style.display==='block'){hidePop(true);return}
  p.innerHTML=popHtml(d);p.style.display='block';if(pin)p.dataset.pin=el.dataset.d;const r=el.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
  p.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left-w-6<8?r.right+6:r.left-w-6))+'px';p.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top-10))+'px'}
 function hidePop(force){const p=$('dpop');if(force||!p.dataset.pin){p.style.display='none';p.dataset.pin=''}}
@@ -164,7 +168,7 @@ function drender(){
 }
 async function dload(){try{const r=await fetch('/api/devices/state'+(dview?'?snapshot='+encodeURIComponent(dview):''));DV=await r.json();drender();
   if(DV.job&&DV.job.running){if(!dwatch)dwatch=setInterval(dload,1000)}else if(dwatch){clearInterval(dwatch);dwatch=null;if(!DV.job.error){dview=null;dload()}}}catch(e){$('dstatus').textContent='error: '+e.message}}
-function devPaint(m){drealmode=m.mode==='REAL BEAMLINE';drender()}
+function devPaint(m){drealmode=m.mode==='REAL BEAMLINE';drender();if(typeof cpPaint==='function')cpPaint()}
 $('dsync').onclick=async()=>{$('dsync').disabled=true;try{await rpost('/api/devices/sync',{});dview=null;if(!dwatch)dwatch=setInterval(dload,1000);dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
 $('dsnap').onchange=()=>{dview=$('dsnap').value;dload()};$('dfilter').oninput=drender;
 $('duse').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:$('dsnap').value});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
@@ -177,6 +181,22 @@ const dt=$('dtree');dt.addEventListener('mouseover',e=>{const i=e.target.closest
 dt.addEventListener('click',e=>{const i=e.target.closest('.info');if(i)showPop(i,true)});dt.addEventListener('focusin',e=>{const i=e.target.closest('.info');if(i)showPop(i,false)});dt.addEventListener('focusout',()=>hidePop(false));
 document.addEventListener('click',e=>{if(!e.target.closest('.info')&&!e.target.closest('#dpop'))hidePop(true)});document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePop(true)});
 window.addEventListener('blade-mode',e=>devPaint(e.detail));window.addEventListener('blade-beamline',()=>{dview=null;dload()});
-dload();
+
+// ---- Checkpoints & history ----
+let CP=null;
+const cpkind={'before-scan':'before scan','after-scan':'after scan','manual':'manual','before-restore':'before restore','after-restore':'after restore'};
+function cpPaint(){const real=drealmode;$('cpnew').disabled=!real;document.querySelectorAll('#cplist button').forEach(b=>b.disabled=!real)}
+async function cpload(){try{const r=await fetch('/api/checkpoints');CP=await r.json();const h=CP.history||{};
+  $('cpcount').textContent=CP.checkpoints.length+' checkpoints';
+  $('cpstat').textContent=`history: ${h.changes||0} changes of ${h.devices||0} devices, ${((h.bytes||0)/1024).toFixed(1)} KB`;
+  $('cplist').innerHTML=CP.checkpoints.length?'<table class="tbl"><tr><th>time (UTC)</th><th>label</th><th>kind</th><th></th></tr>'+CP.checkpoints.map(c=>`<tr><td class="mono">${esc(c.utc.replace('T',' ').replace('Z',''))}</td><td>${esc(c.label)}</td><td class="mute">${esc(cpkind[c.kind]||c.kind)}</td><td style="white-space:nowrap"><button data-cp="${esc(c.id)}" data-a="prev">Preview</button> <button data-cp="${esc(c.id)}" data-a="do">Restore</button></td></tr>`).join('')+'</table>':'<div class="mute">none yet - the first real scan creates two</div>';cpPaint()}catch(e){$('cpstat').textContent='error: '+e.message}}
+$('cplist').addEventListener('click',async e=>{const b=e.target.closest('button[data-cp]');if(!b)return;const id=b.dataset.cp,go=b.dataset.a==='do',pre=$('cpplan');pre.style.display='block';
+ if(go&&!confirm('Move the real devices back to checkpoint '+id+'?\nEvery move is checked first; if any fails, nothing moves.'))return;
+ pre.textContent=(go?'restoring ':'planning restore of ')+id+' ...';
+ try{const r=await rpost('/api/checkpoints/restore',{id,apply:go});const mv=r.moves||[];
+  pre.textContent=(go?(r.applied?'RESTORED. ':'NOT applied. '):'PLAN (nothing moved). ')+mv.length+' device(s) to move, '+r.unchanged+' already at the saved value'+(r.skipped&&r.skipped.length?', '+r.skipped.length+' skipped':'')+'.\n'+mv.map(m=>`  ${m.control}: ${m.now} -> ${m.saved}`).join('\n')+(r.blockers&&r.blockers.length?'\nBLOCKED (a restore would be refused):\n  '+r.blockers.join('\n  '):'')+(go&&r.before?'\ncheckpoints: before '+r.before+', after '+r.after:'');if(go)cpload()}
+ catch(err){pre.textContent='refused: '+err.message}});
+$('cpnew').onclick=async()=>{try{await rpost('/api/checkpoints/create',{label:'manual checkpoint (GUI)'});cpload()}catch(e){$('cpstat').textContent='error: '+e.message}};
+cpload();dload();
 
 </script></body></html>

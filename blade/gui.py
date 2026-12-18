@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from . import paths as _paths
 from . import config as cfg
 from . import twin_api, edit_api, kb_curate
-from . import vbl_api, loop_api, devices, access, mode as bmode, beamline as bbl
+from . import vbl_api, loop_api, devices, access, real_support, history, checkpoints, mode as bmode, beamline as bbl
 from . import kb_api, nav
 from .vbl import physics_doc
 
@@ -60,6 +60,19 @@ class H(BaseHTTPRequestHandler):
                 return self._send({"error": str(e)}, code=400)
         if u.path.startswith("/api/kb/"):
             return self._kb(u.path[len("/api/kb/"):], q)
+        if u.path == "/api/vbl/support":                # which vbl_* actions can run on the real beamline, and why not
+            return self._send({"mode": bmode.current(), "tools": real_support.table()})
+        if u.path == "/api/checkpoints":
+            bl = bbl.twin()
+            return self._send({"mode": bmode.current(), "checkpoints": checkpoints.list_all(bl, 100), "history": history.stats(bl)})
+        if u.path == "/api/checkpoints/diff":
+            try:
+                e, rows = checkpoints.diff(bmode.real_instrument(), q.get("id", ""))
+                return self._send({"checkpoint": e, "controls": rows})
+            except (bmode.ModeError, KeyError) as ex:
+                return self._send({"error": str(ex)}, code=409)
+        if u.path == "/api/devices/history":
+            return self._send({"device": q.get("id", ""), "changes": history.series(q.get("id", ""), limit=int(q.get("limit", 20)), bl=bbl.twin())})
         if u.path == "/api/devices/state":
             return self._send(devices.state(snapshot=q.get("snapshot") or None))
         if u.path == "/api/devices/snapshot":         # the stored snapshot, complete (metadata included), for download
@@ -179,7 +192,33 @@ class H(BaseHTTPRequestHandler):
                 except edit_api.EditError as e:
                     return self._send({"error": str(e)}, code=403)
                 return self._send(loop_api.real_read(body) if u.path == "/api/loop/read" else loop_api.real_propose(body))
-            if bmode.is_real() and u.path in ("/api/vbl/set", "/api/vbl/tool", "/api/vbl/pinalign/start"):
+            if bmode.is_real() and u.path == "/api/vbl/tool":     # REAL mode: only the actions that really run on the real devices, and only from a person (edit header)
+                nm = str(body.get("name", ""))
+                why = real_support.reason(nm)
+                if why:
+                    return self._send({"error": why, "unsupported_on_real": True}, code=409)
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                try:
+                    return self._send(vbl_api.run_tool(body))
+                except Exception as e:
+                    return self._send({"error": f"{type(e).__name__}: {e}"}, code=409)
+            if u.path == "/api/checkpoints/create" or u.path == "/api/checkpoints/restore":
+                try:
+                    edit_api.check_request(self.headers)
+                    inst = bmode.real_instrument()
+                    if u.path == "/api/checkpoints/create":
+                        return self._send(checkpoints.create(inst, str(body.get("label") or "manual checkpoint (GUI)")[:200], "manual"))
+                    return self._send(checkpoints.restore(inst, str(body.get("id", "")), apply=body.get("apply") is True))
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                except bmode.ModeError as e:
+                    return self._send({"error": f"{e}. Switch to REAL BEAMLINE in the left ribbon."}, code=409)
+                except (KeyError, RuntimeError) as e:
+                    return self._send({"error": str(e.args[0] if isinstance(e, KeyError) else e)}, code=409)
+            if bmode.is_real() and u.path in ("/api/vbl/set", "/api/vbl/pinalign/start"):
                 return self._send({"error": "REAL BEAMLINE mode: the Virtual Beamline page shows the SIMULATOR, so its controls are disabled here (they would otherwise move the real stage "
                                             "while showing simulated values). Use the MCP tools or Sync & Loop; switch back to SIMULATION to use this page."}, code=409)
             if u.path == "/api/loop/dryrun":            # a stand-in SIMULATOR plays the real beamline; nothing real is touched

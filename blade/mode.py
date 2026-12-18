@@ -47,6 +47,8 @@ def set_mode(target, confirm="", instrument=None, **kw):
             if inst is not None:
                 inst.release()
             _S.update(mode=SIMULATION, inst=None)
+            from . import history
+            history.stop_tracker()
             return status()
         if t not in ("real", "real beamline"):
             raise ModeError(f"unknown mode {target!r}: use 'simulation' or 'real'")
@@ -68,6 +70,8 @@ def set_mode(target, confirm="", instrument=None, **kw):
             raise ModeError(f"pre-flight failed, staying in SIMULATION: {pre['blockers']}")
         inst.arm()
         _S.update(mode=REAL, inst=inst)
+        from . import history
+        history.start_tracker(inst)                          # REAL mode keeps track of the device readbacks (changes only; $BLADE_TRACK_S, 0 = off)
         return status()
 
 

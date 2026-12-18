@@ -15,7 +15,7 @@ What changed from the old backend (the logic above is unchanged):
   * only the five motors of the active station (profile `stations.<hutch>.motors`: omega, x, y, z, base) can be commanded - exactly the set hardware-tested in October. Slits,
     undulator, mono, filters, ... are not writable here: `set` refuses them. Adding one is a deliberate, separate step (profile + a test).
   * writes need ARMING (blade.mode.set_mode('real', confirm=...)); an unarmed instrument is as read-only as `EpicsReader`.
-  * every command (and refusal) is appended to runs/real_commands.jsonl.
+  * every command (and refusal) is appended to ~/.blade/beamlines/<beamline>/audit/commands.jsonl.
 Reads still go through blade/instrument/readonly.py (name allow-list, GET only)."""
 import json
 import math
@@ -30,6 +30,9 @@ from .epics import EpicsReader, _GetOnlyChannel, validate_name, Unmapped
 from .readonly import Reader
 
 ROLES = ("omega", "x", "y", "z", "base")
+GENERIC_STEP = {"mm": 0.5, "deg": 0.25}     # chunk size for mapped motors other than the station's five (one set() is split into steps of at most this)
+# controls that are never commandable through the generic path even if they were mapped: undulator / mono / foils / attenuators / shutters / cameras need their own reviewed drivers
+GENERIC_EXCLUDED = ("und.", "hem.", "foil", "atten", "fs", "shutter", "ring.", "steer.", "gh1.", "pg1.", "pg5.", "retiga2.")
 MAX_CHUNKS = 200                      # one set() never turns into more chunks than this (a typo like 250 instead of 2.5 mm is refused, not executed)
 PVA_REQUEST = "field(value,dimension,uniqueId,attribute,codec,uncompressedSize)"
 
@@ -85,6 +88,23 @@ class EpicsInstrument(EpicsReader):
         self.profile_id = cfg.PROFILE                        # the beamline profile whose motors this instrument was built from: every command re-checks it
         self.beamline = beamline.current_id()
         self.writable_controls = {cfg.MOTOR_NAMES[r]: (r, cfg.MOTOR_PVS[r]) for r in ROLES if r in cfg.MOTOR_PVS and r in cfg.MOTOR_NAMES}
+        self.writable_controls.update(self._generic_controls())
+
+    def _generic_controls(self):
+        """Mapped motor-record controls beyond the station's five (user 2026-12-17: scans may use every motor-record device the person ticks): a control qualifies when its mapping is
+        verified, its PV record is a MOTOR of this beamline's device inventory, its unit is mm or deg and it is not an undulator / mono / foil / shutter / camera control.
+        Qualifying is not permission: every move still needs the green tick on the Devices page (blade/access.py)."""
+        try:
+            from .. import devices
+            motors = {d["id"] for d in devices.inventory(self.twin)["devices"] if d["kind"] == "motor"}
+        except Exception:
+            return {}
+        out = {}
+        for name, e in self.map.items():
+            unit = str(self._specs[name][2]).strip().lower() if name in self._specs else ""
+            if e.usable and e.pv in motors and unit in GENERIC_STEP and not name.startswith(GENERIC_EXCLUDED) and name not in self.writable_controls:
+                out[name] = ("gen", e.pv)
+        return out
 
     # -- arming ---------------------------------------------------------------------------------------------------------------
     @property
@@ -109,7 +129,7 @@ class EpicsInstrument(EpicsReader):
     # -- audit ----------------------------------------------------------------------------------------------------------------
     def _log(self, strict=False, **rec):
         rec = {"utc": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "beamline": getattr(self, "beamline", None), **rec}
-        path = self._audit or (paths.runs_dir() / "real_commands.jsonl")
+        path = self._audit or (paths.knowledge_dir("audit") / "commands.jsonl")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, "a") as f:
@@ -140,6 +160,10 @@ class EpicsInstrument(EpicsReader):
                     rep["problems"].append(f"map record {e.pv} != profile motor record {rec}")
                 if not e.usable:
                     rep["problems"].append(f"mapping not usable: {e.why_unusable()}")
+            if role == "gen":                                # extra (non-station) motors never block arming and are not connected here: vetted at their first move instead
+                rep["optional"] = True
+                out[name] = rep
+                continue
             try:
                 m = self._motor(rec)
                 rbv = m.get("RBV")
@@ -147,7 +171,7 @@ class EpicsInstrument(EpicsReader):
                 if rbv is None:
                     rep["problems"].append("RBV unreachable")
                 rep["units"] = str(m.get("EGU") or "").strip()
-                want = "deg" if role == "omega" else "mm"
+                want = self._unit(role, name)
                 if not rep["units"].lower().startswith(want):
                     rep["problems"].append(f"units are '{rep['units']}', expected {want}")
                 rep["limits"] = [m.get("LLM"), m.get("HLM")]
@@ -155,10 +179,12 @@ class EpicsInstrument(EpicsReader):
                 rep["problems"].append(f"{type(ex).__name__}: {ex}")
             out[name] = rep
             blockers += [f"{name}: {p}" for p in rep["problems"]]
-        return {"ready": not blockers and bool(out), "controls": out, "blockers": blockers}
+        return {"ready": not blockers and any(not r.get("optional") for r in out.values()), "controls": out, "blockers": blockers}
 
     # -- the one write path ------------------------------------------------------------------------------------------------------------
-    def _step_limit(self, role):
+    def _step_limit(self, role, unit="mm"):
+        if role == "gen":                                    # other mapped motors: a conservative fixed chunk in the record's own unit
+            return GENERIC_STEP.get(unit)
         return {"x": cfg.MAX_STEP_PIN_MM, "y": cfg.MAX_STEP_PIN_MM, "z": cfg.MAX_STEP_PIN_MM, "base": cfg.MAX_STEP_BASE_MM}.get(role)
 
     def _wait_done(self, m, name, target, tol):
@@ -171,7 +197,15 @@ class EpicsInstrument(EpicsReader):
         if rbv is None or abs(float(rbv) - target) > tol:
             raise MoveFailed(f"{name}: readback {rbv} != target {target} (tolerance {tol})")
 
-    def set(self, name, value):
+    def _unit(self, role, name):
+        """The unit the record must report: station roles are fixed (deg for omega, mm otherwise); a generic control uses its own simulator unit."""
+        if role == "gen":
+            return str(self._specs[name][2]).strip().lower()
+        return "deg" if role == "omega" else "mm"
+
+    def vet(self, name, value):
+        """EVERY check a move needs, without moving anything (reads the record's units, soft limits and readback). Returns the plan {record, role, target, here, chunks, ...};
+        raises MoveRefused / NotArmed with the reason. `set` calls this, and so does `plan_scan` (a scan is vetted point by point BEFORE its first move)."""
         if not self._armed:
             self._log(event="refused", control=name, value=value, why="not armed")
             raise NotArmed(f"refusing to set {name!r}: REAL BEAMLINE mode is not armed (blade.mode.set_mode('real', confirm=...))")
@@ -200,8 +234,13 @@ class EpicsInstrument(EpicsReader):
         if role == "omega" and abs(value) > cfg.MAX_ROT_DEG + 1e-9:
             self._log(event="refused", control=name, value=value, why="rotation limit")
             raise MoveRefused(f"{name} {value:+.2f} refused: beam alignment never rotates beyond +-{cfg.MAX_ROT_DEG:g} deg")
+        if role == "gen":                                    # the simulator's own range for the control is a second fence besides the record's soft limits
+            slo, shi = self._specs[name][0], self._specs[name][1]
+            if not (slo - 1e-9 <= value <= shi + 1e-9):
+                self._log(event="refused", control=name, value=value, why="outside the control's range", range=[slo, shi])
+                raise MoveRefused(f"{name}: {value} is outside the control's range [{slo}, {shi}]")
         m = self._motor(rec)
-        want = "deg" if role == "omega" else "mm"
+        want = self._unit(role, name)
         egu = str(m.get("EGU") or "").strip().lower()
         if not egu.startswith(want):
             self._log(event="refused", control=name, value=value, why=f"units '{egu}'")
@@ -212,11 +251,29 @@ class EpicsInstrument(EpicsReader):
             self._log(event="refused", control=name, value=value, target=target, why="soft limits", limits=[lo, hi])
             raise MoveRefused(f"{name}: target {target:.4f} {want} (sim value {value}) is outside the soft limits [{lo}, {hi}]")
         here = self.read_float(e.pv_name)
-        lim = self._step_limit(role)
+        lim = self._step_limit(role, want)
         n = 1 if not lim else max(1, int(math.ceil(abs(target - here) / lim - 1e-12)))
         if n > MAX_CHUNKS:
             self._log(event="refused", control=name, value=value, target=target, why=f"{n} chunks")
             raise MoveRefused(f"{name}: {abs(target - here):.3f} {want} would take {n} steps of {lim} {want} (limit {MAX_CHUNKS}); check the target")
+        return {"control": name, "record": rec, "role": role, "unit": want, "value": value, "target": target, "here": here, "chunks": n, "limits": [lo, hi], "_m": m}
+
+    def plan_scan(self, name, values):
+        """Vet a whole 1-D scan BEFORE anything moves: every point must pass `vet` (armed, commandable, ticked on the Devices page, verified mapping, units, soft limits, step count).
+        Returns {'control','record','points','ok': True}; raises MoveRefused naming the first point that fails. The scan then runs through the ordinary `set`, which checks again."""
+        pts = [float(v) for v in values]
+        if not pts:
+            raise MoveRefused(f"{name}: empty scan")
+        first = None
+        for v in pts:
+            pl = self.vet(name, v)
+            first = first or pl
+        return {"control": name, "record": first["record"], "unit": first["unit"], "points": len(pts), "range": [min(pts), max(pts)], "ok": True}
+
+    def set(self, name, value):
+        plan = self.vet(name, value)
+        role, rec, m, target, here, n, want = plan["role"], plan["record"], plan["_m"], plan["target"], plan["here"], plan["chunks"], plan["unit"]
+        value = plan["value"]
         self._log(strict=True, event="command", control=name, record=rec, sim_value=value, target=target, start=here, chunks=n)
         self._moved = True
         for k in range(1, n + 1):
@@ -231,6 +288,12 @@ class EpicsInstrument(EpicsReader):
                 raise (ex if isinstance(ex, MoveFailed) else MoveFailed(f"{name}: {type(ex).__name__}: {ex}")) from ex
         rb = self.ctl(name)
         self._log(event="done", control=name, readback=rb)
+        try:                                                 # device history: the value this move ended at (stored only if it differs from the last stored one)
+            from .. import history
+            e = self.map[name]
+            history.record({rec: (rb - e.offset) / e.scale}, "m", bl=self.twin)
+        except Exception:
+            pass
         return rb
 
     def emergency_stop(self):

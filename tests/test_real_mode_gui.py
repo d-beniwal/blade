@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 os.environ["BLADE_RUNS"] = tempfile.mkdtemp(); os.environ["BLADE_DEVICES"] = tempfile.mkdtemp()
+os.environ.setdefault("BLADE_HOME", tempfile.mkdtemp()); os.environ.setdefault("BLADE_TRACK_S", "0")
 from blade import mode, config as cfg
 from blade.gui import H, _Server
 from blade.instrument.hardware import EpicsInstrument
@@ -64,9 +65,15 @@ assert not any(m.moves for m in w.motors.values()), "reading or proposing moved 
 print(f"PASS REAL mode: /api/loop/read reads {len(R['rows'])} mapped PVs, syncs + compares + saves a snapshot; /api/loop/propose returns data; no motor moved")
 
 # ---- 3
-for pth in ("/api/vbl/set", "/api/vbl/tool", "/api/vbl/pinalign/start"):
+for pth in ("/api/vbl/set", "/api/vbl/pinalign/start"):
     st, b = call(pth, {"name": "samE.y", "value": 1.0})
     assert st == 409 and "SIMULATOR" in j(b)["error"], (pth, st, b)
+st, b = call("/api/vbl/tool", {"name": "vbl_gap_scan", "args": {}})                 # a scan the real beamline cannot do: refused with the reason (page paints the button red)
+assert st == 409 and j(b)["unsupported_on_real"] and "undulator" in j(b)["error"], (st, b)
+sup = j(call("/api/vbl/support")[1])["tools"]
+assert sup["vbl_scan"]["real"] and sup["vbl_find_pin"]["real"] and not sup["vbl_gap_scan"]["real"] and sup["vbl_gap_scan"]["reason"], sup["vbl_gap_scan"]
+st, b = call("/api/vbl/tool", {"name": "vbl_read_ics", "args": {}})
+assert st == 200 and j(b)["mode"] == "real", (st, b)
 assert not any(m.moves for m in w.motors.values())
 print("PASS in REAL mode the VBL page's commanding endpoints are refused (409)")
 

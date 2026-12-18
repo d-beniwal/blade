@@ -21,6 +21,7 @@ prof.update(beamline="Test beamline 2", twin="TEST-2", selectable=True)
 (tmp / "profiles" / "bl2" / "default_config.json").write_text(json.dumps(prof))
 env = dict(BLADE_PROFILES_DIR=str(tmp / "profiles"), BLADE_TWINS_DIR=str(tmp / "twins"), BLADE_STATE_FILE=str(tmp / "state.json"), BLADE_KNOWLEDGE=str(tmp / "knowledge"))
 os.environ.update(env)
+os.environ.setdefault("BLADE_HOME", tempfile.mkdtemp()); os.environ.setdefault("BLADE_TRACK_S", "0")
 os.environ.pop("BLADE_RUNS", None); os.environ.pop("BLADE_PROFILE", None); os.environ.pop("BLADE_KB", None); os.environ.pop("KB_ROOT", None)
 
 from blade import beamline, config as cfg, paths, mode

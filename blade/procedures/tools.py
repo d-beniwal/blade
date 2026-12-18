@@ -34,7 +34,20 @@ def _done(w, session, res=None):
 
 
 # Tools that run on whichever instrument the mode selects: the simulator's session in SIMULATION, the armed real instrument in REAL BEAMLINE mode.
-REAL_TOOLS = ("vbl_find_pin", "vbl_pin_geometry", "vbl_centre_pin", "vbl_align_pin_axis", "vbl_set", "vbl_set_many", "vbl_status")
+REAL_TOOLS = ("vbl_find_pin", "vbl_pin_geometry", "vbl_centre_pin", "vbl_align_pin_axis", "vbl_set", "vbl_set_many", "vbl_status", "vbl_scan", "vbl_read_ics", "vbl_get_frame", "vbl_list_controls")
+
+
+def _real_checkpointed(w, tool_name, args, fn, label=None):
+    """Run fn() on the instrument; on the REAL instrument take a checkpoint of the commandable devices before and after (blade/checkpoints.py) and add their ids to a dict result."""
+    from ..instrument.base import Instrument
+    if not (isinstance(w, Instrument) and w.name == "epics"):
+        return fn()
+    from .. import checkpoints
+    with checkpoints.around(w, tool_name, args, label) as cp:
+        res = fn()
+    if isinstance(res, dict):
+        res = {**res, "checkpoints": {"before": cp["before"], "after": cp["after"], "scan": cp["scan"]}}
+    return res
 
 
 def _inst(session):
@@ -62,13 +75,15 @@ def vbl_status(session: str = "default") -> dict:
 @tool("vbl", needs_run=False)
 def vbl_list_controls(prefix: str = "") -> dict:
     """List settable controls with limits, units and a description (optionally only names starting with `prefix`, e.g. 'slitEus', 'und', 'hem', 'tomoE', 'samE')."""
+    from .. import mode
     sp = control_specs()
-    return {k: {"lo": v[0], "hi": v[1], "unit": v[2], "doc": v[3]} for k, v in sp.items() if k.startswith(prefix)}
+    real = mode.real_instrument().writable_controls if mode.is_real() else None
+    return {k: {"lo": v[0], "hi": v[1], "unit": v[2], "doc": v[3], **({"real_commandable": k in real} if real is not None else {})} for k, v in sp.items() if k.startswith(prefix)}
 
 
 @tool("vbl", needs_run=False, moves=True)
 def vbl_set(control: str, value: float | str, session: str = "default") -> dict:
-    """Move one control. SIMULATION mode (default): the simulator. REAL BEAMLINE mode: the real motor (only samE.ry/x/y/z/aerox, checked and split into small steps, see get_mode). Returns the readback. Refused outside the limits. Undulator gap has hysteresis (open to ~9.5 mm first, approach from large gap);
+    """Move one control. SIMULATION mode (default): the simulator. REAL BEAMLINE mode: the real motor (the station's samE.ry/x/y/z/aerox plus every mapped motor control - tomo stages, lenses, samE.rx/rz - and only if ticked on the Devices page; checked and split into small steps, see vbl_list_controls real_commandable). Returns the readback. Refused outside the limits. Undulator gap has hysteresis (open to ~9.5 mm first, approach from large gap);
     slit sizes/centres have 1 um resolution; the virtual clock advances (mono thermal state relaxes)."""
     w = _inst(session)
     rb = w.set(control, value)
@@ -85,7 +100,17 @@ def vbl_set_many(values: dict, session: str = "default") -> dict:
 
 @tool("vbl", needs_run=False)
 def vbl_read_ics(session: str = "default") -> dict:
-    """Ion-chamber rates in kHz (dark floor ~1 kHz, scaler clips at 1000) and mu_t of the calibration foil if it is in."""
+    """Ion-chamber rates in kHz (dark floor ~1 kHz, scaler clips at 1000) and mu_t of the calibration foil if it is in. REAL BEAMLINE mode: reads the real scalers (raw rate, preamp gain not removed; no mu_t)."""
+    from .. import mode
+    if mode.is_real():
+        w = mode.real_instrument()
+        out = {}
+        for ic in w.ics:
+            try:
+                out[ic] = round(w.ic_kHz(ic), 3)
+            except (ConnectionError, ValueError, KeyError):         # one dead channel must not hide the others
+                out[ic] = None
+        return {"ic_kHz": out, "mu_t": None, "mode": "real", "note": "raw scaler rates (None = not readable); mu_t needs the foil edge and is simulator-only"}
     w = _w(session)
     return _done(w, session, {"ic_kHz": {ic: round(w.ic_kHz(ic), 3) for ic in w.sim["ic"]["ids"]}, "mu_t": w.mu_t(), "time_s": w.s["t_s"]})
 
@@ -93,7 +118,22 @@ def vbl_read_ics(session: str = "default") -> dict:
 @tool("vbl", needs_run=False)
 def vbl_get_frame(camera: str = "gh1", exposure: float | None = None, bin: int = 1, save: bool = True, session: str = "default") -> dict:
     """Acquire a tomo-camera frame (gh1, pg1 [hutch E], pg5 [C], retiga2 [B]) and analyse it: beam present, footprint box, hotspot, edge widths (10-90 %, px), saturation.
-    Saves a PNG (auto-scaled) under runs/vbl/frames/ and returns its path; the GUI /vbl shows the live view too. Use bin=2/4 for a faster, coarser frame."""
+    Saves a PNG (auto-scaled) under runs/vbl/frames/ and returns its path; the GUI /vbl shows the live view too. Use bin=2/4 for a faster, coarser frame.
+    REAL BEAMLINE mode: one frame of the real camera stream (exposure is not touched)."""
+    from .. import mode
+    if mode.is_real():
+        w = mode.real_instrument()
+        img = w.frame(camera, exposure=exposure, bin_=bin)
+        p_um = w.cams[camera]["pixel_um"] * bin
+        out = {"camera": camera, "shape": list(img.shape), "pixel_um": p_um, "analysis": P.analyze_frame(img, p_um), "mode": "real"}
+        if save:
+            import time as _t
+            d = paths.runs_dir() / "vbl" / "frames"
+            d.mkdir(parents=True, exist_ok=True)
+            f = d / f"real_{camera}_{int(_t.time())}.png"
+            f.write_bytes(imaging.png_gray8(imaging.to_u8(img)))
+            out["png"] = str(f)
+        return out
     w = _w(session)
     img = imaging.render(w, camera, exposure=exposure, bin_=bin)
     p_um = w.cams[camera]["pixel_um"] * bin
@@ -116,10 +156,38 @@ def vbl_describe_view(camera: str = "gh1", session: str = "default") -> dict:
     return {k: info[k] for k in info if k in ("camera", "state", "h", "v", "edges_h", "edges_v", "blur_sigma_px", "focus_error_mm")}
 
 
-@tool("vbl", needs_run=False)
-def vbl_scan(control: str, start: float, stop: float, n: int = 21, detector: str = "icB1", session: str = "default") -> dict:
+@tool("vbl", needs_run=False, moves=True)
+def vbl_scan(control: str, start: float, stop: float, n: int = 21, detector: str = "icB1", dwell_s: float = 1.0, session: str = "default") -> dict:
     """Generic 1-D scan: step `control` from start to stop in n points and read `detector` = an IC name (icB1, ...), 'mu_t', or 'cam_sum:<camera>' (summed counts, binned).
-    Returns the curve and a Gaussian-fit peak; the control is left at the END value (use vbl_set to move it to the peak, e.g. approach a gap from the open side)."""
+    Returns the curve and a Gaussian-fit peak; the control is left at the END value (use vbl_set to move it to the peak, e.g. approach a gap from the open side).
+    REAL BEAMLINE mode: the scan drives the REAL motor and reads the REAL scalers / camera. It is vetted BEFORE the first move (the device must be ticked on the Devices page, mapped,
+    in its soft limits, units right) and refused as a whole otherwise; only mapped motor-record controls can be scanned (see get_mode / vbl_status), not und.gap, hem.*, slits,
+    foils or shutters. `dwell_s` (real mode only) waits after each move so the scaler completes a fresh count; mu_t is simulator-only. Result has `before` (readback before the scan) and `checkpoints` {before, after}: the device state is saved before and after (blade/checkpoints.py), restore with checkpoint_restore."""
+    from .. import mode
+    if mode.is_real():
+        w = mode.real_instrument()
+        if detector == "mu_t":
+            raise mode.ModeError("detector 'mu_t' is simulator-only; use an ion chamber (icB1, ...) or cam_sum:<camera> on the real beamline")
+        if detector.startswith("cam_sum:"):
+            if detector.split(":")[1] not in w.cams:
+                raise ValueError(f"unknown camera in detector {detector!r}")
+        elif detector not in w.ics:
+            raise ValueError(f"unknown detector {detector!r}: use one of {sorted(w.ics)} or cam_sum:<camera>")
+        if not (2 <= int(n) <= 500):
+            raise ValueError("n must be between 2 and 500 on the real beamline")
+        xs = np.linspace(start, stop, int(n))
+        plan = w.plan_scan(control, xs)              # every point vetted, nothing has moved yet
+        before = w.ctl(control)
+        ys = []
+        from .. import checkpoints
+        with checkpoints.around(w, "vbl_scan", {"control": control, "start": start, "stop": stop, "n": int(n), "detector": detector}, f"scan of {control}") as cp:
+            for x in xs:
+                w.set(control, float(x))
+                w.wait(dwell_s)
+                ys.append(float(w.frame(detector.split(":")[1], bin_=4).astype(np.float64).sum()) if detector.startswith("cam_sum:") else w.ic_kHz(detector))
+        pk, fwhm = P._fit_peak(xs, ys)
+        return {"control": control, "x": xs.tolist(), "y": [round(float(v), 4) for v in ys], "peak": pk, "fwhm": fwhm, "detector": detector, "mode": "real",
+                "before": before, "left_at": float(xs[-1]), "record": plan["record"], "checkpoints": {"before": cp["before"], "after": cp["after"], "scan": cp["scan"]}}
     w = _w(session)
     xs = np.linspace(start, stop, n)
     ys = []
@@ -196,7 +264,7 @@ def vbl_find_pin(camera: str = "gh1", session: str = "default") -> dict:
     """Search for the pin (the simulator, or the real stage in REAL BEAMLINE mode - then it MOVES samE.y / samE.aerox): clear-beam reference, raise samE.y until something shadows the window, scan aero X (the middle of the shadowed interval is the pin axis -
     works for tip, shaft or the ~7 mm wide brass chuck), then lower samE.y by at most the pin protrusion until a narrow tip sits inside the window. Needs the beam on the camera."""
     w = _inst(session)
-    return _done(w, session, PF.find_pin(w, camera))
+    return _done(w, session, _real_checkpointed(w, "vbl_find_pin", {"camera": camera}, lambda: PF.find_pin(w, camera), "pin search"))
 
 
 @tool("vbl", needs_run=False)
@@ -214,7 +282,7 @@ def vbl_centre_pin(camera: str = "gh1", apply: bool = True, session: str = "defa
     until its axis is on the lit footprint's centre and its tip 20 % below the footprint top (up to 4 looks). If no pin is recognised, or it is only partly visible with unreliable
     edges, nothing moves and the reason is returned (use `vbl_find_pin` to search). apply=False only reports the moves it would make."""
     w = _inst(session)
-    return _done(w, session, PFIT.fit_pin_in_view(w, camera, apply=apply))
+    return _done(w, session, _real_checkpointed(w, "vbl_centre_pin", {"camera": camera, "apply": apply}, lambda: PFIT.fit_pin_in_view(w, camera, apply=apply), "pin centring") if apply else PFIT.fit_pin_in_view(w, camera, apply=apply))
 
 
 @tool("vbl", needs_run=False, moves=True)
@@ -226,7 +294,8 @@ def vbl_align_pin_axis(camera: str = "gh1", tol_um: float = 2.0, apply: bool = T
     centre_axis=True (default) then puts the rotation axis onto the BEAM: the pin is moved out of view sideways, the clean beam footprint measured, the pin put back exactly, and samE.aerox moved until the pin axis is on the beam centre (verified at +-90). The page /vbl (panel "Pin -> rotation axis") runs the same routine live.
     Returns converged, per-pass reach/displacements/a,b (um), moves, frames, final state and a one-line summary."""
     w = _inst(session)
-    return _done(w, session, PAA.align_pin_axis(w, camera, tol_um=tol_um, apply=apply, centre_axis=centre_axis, max_deg=max_deg))
+    run = lambda: PAA.align_pin_axis(w, camera, tol_um=tol_um, apply=apply, centre_axis=centre_axis, max_deg=max_deg)
+    return _done(w, session, _real_checkpointed(w, "vbl_align_pin_axis", {"camera": camera, "apply": apply}, run, "pin-to-axis alignment") if apply else run())
 
 
 @tool("vbl", needs_run=False)

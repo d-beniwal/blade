@@ -132,6 +132,426 @@
    "offset": 0.0,
    "source": "beamline_twins/1-ID/sim.json cameras.retiga2.stage_xy_pv (from mpe_bluesky); PV confirmed 2026-12-17 against mpe_bluesky instrument/devices/s1id_devices/s1idb_motors.py (tomoB = XYDevice)",
    "note": "verified by user decision 2026-12-17: PV identity matches the mpe_bluesky device definition; transform is the identity (scale 1, offset 0) because REAL BEAMLINE mode works in the beamline's own user coordinates (RBV). The old sim-vs-panel frame offset is NOT resolved: do not feed these readbacks into the simulator expecting sim coordinates."
+  },
+  "samE.rx": {
+   "pv": "1ide1:m87",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (samE = SMSEDevice), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "samE.rz": {
+   "pv": "1ide1:m86",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (samE = SMSEDevice), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4B.x": {
+   "pv": "1idb:m20",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4B.y": {
+   "pv": "1idb:m22",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4B.th": {
+   "pv": "1idb:m24",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4B.phi": {
+   "pv": "1idb:m23",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens5B.x": {
+   "pv": "1idb:m45",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens5B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens5B.y": {
+   "pv": "1idb:m47",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens5B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens5B.th": {
+   "pv": "1idb:m29",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens5B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens5B.phi": {
+   "pv": "1idb:m48",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens5B = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1C.x": {
+   "pv": "1idc:m99",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1C.y": {
+   "pv": "1idc:m100",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1C.th": {
+   "pv": "1idc:m102",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1C.phi": {
+   "pv": "1idc:m103",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2C.x": {
+   "pv": "1idc:m65",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2C.y": {
+   "pv": "1idc:m66",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2C.th": {
+   "pv": "1idc:m68",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2C.phi": {
+   "pv": "1idc:m69",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3C.x": {
+   "pv": "1idfoc:m1",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3C.y": {
+   "pv": "1idfoc:m2",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3C.th": {
+   "pv": "1idfoc:m4",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3C.phi": {
+   "pv": "1idfoc:m5",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4C.x": {
+   "pv": "1idfoc:m7",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4C.y": {
+   "pv": "1idfoc:m8",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4C.th": {
+   "pv": "1idfoc:m10",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4C.phi": {
+   "pv": "1idfoc:m11",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4C = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1E.x": {
+   "pv": "1ide1:m117",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1E.y": {
+   "pv": "1ide1:m28",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1E.th": {
+   "pv": "1ide1:m30",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens1E.phi": {
+   "pv": "1ide1:m119",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens1E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2E.x": {
+   "pv": "1ide1:m118",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2E.y": {
+   "pv": "1ide1:m29",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2E.th": {
+   "pv": "1ide1:m32",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens2E.phi": {
+   "pv": "1ide1:m120",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens2E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3E.x": {
+   "pv": "1ide1:m82",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3E.y": {
+   "pv": "1ide1:m89",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3E.th": {
+   "pv": "1ide1:m44",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens3E.phi": {
+   "pv": "1ide1:m83",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens3E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4E.x": {
+   "pv": "1ide1:m85",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4E.y": {
+   "pv": "1ide1:m114",
+   "field": "RBV",
+   "unit": "mm",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4E.th": {
+   "pv": "1ide1:m116",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
+  },
+  "lens4E.phi": {
+   "pv": "1ide1:m88",
+   "field": "RBV",
+   "unit": "deg",
+   "status": "verified",
+   "scale": 1.0,
+   "offset": 0.0,
+   "source": "PV from mpe_bluesky instrument/devices/s1id_devices (lens4E = Lens(E)Device), by axis name; added 2026-12-17",
+   "note": "verified by user decision 2026-12-17 (PV identity from the mpe_bluesky device definition; identity transform: REAL mode works in the beamline's user coordinates). Commandable only if ticked on the Devices page; the record's EGU must match the unit at every move."
   }
  }
 }

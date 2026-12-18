@@ -15,7 +15,7 @@ Procedures use ABSOLUTE simulator values (e.g. `find_pin` sweeps samE.y over the
 1. Be on the beamline network with the staff's agreement; restart the process if a read-only probe ran in it (pyepics writes are disabled there on purpose).
 2. `real_preflight` (reads only): reachable, units, soft limits, mapping verified for each motor -> `ready: true` or a list of blockers.
 3. `set_mode('real', confirm='REAL BEAMLINE')` - the confirmation is typed by the person at the beamline (an agent must not fill it in). Fails -> mode stays SIMULATION.
-4. Work. Every command and refusal is appended to `runs/real_commands.jsonl`. `real_stop` stops the motors BLADE touched. Camera must already be acquiring (the IOC is never touched).
+4. Work. Every command and refusal is appended to `~/.blade/beamlines/<beamline>/audit/commands.jsonl`. `real_stop` stops the motors BLADE touched. Camera must already be acquiring (the IOC is never touched).
 5. `set_mode('simulation')` disarms and drops the connection.
 
 ## What can and cannot move
@@ -65,3 +65,27 @@ devices inside it (the visible ones, when a filter is active); enabling more tha
 - **Stored per beamline:** `<knowledge>/<beamline>/devices/access.json`. Reads (the device sync) are not gated: they cannot move anything. Preflight reports `allowed` per control but does not block arming.
 - Only motors are ever moved; the boxes on scalers / cameras / status devices are recorded but have no effect on commands.
 
+
+## Scans on the real beamline (REAL BEAMLINE mode)
+
+`vbl_scan`, `vbl_read_ics` and `vbl_get_frame` run on the real devices when the mode is REAL (user 2026-12-17: every motor-record device the person ticks, not only the five station motors).
+
+- **What can be scanned:** any control with a VERIFIED mapping in `control_pv_map.json` whose PV is a motor record of the beamline's device inventory and whose unit is mm or deg: the station's samE motors, `samE.rx/rz`, the tomo stages and the ten lens stacks (x, y, th, phi). Never commandable here (they need their own reviewed drivers): `und.*`, `hem.*`, foils / attenuators, fast shutters, slit sizes/centres (synApps slit records, not motor records), camera exposure/focus. `vbl_list_controls` flags `real_commandable`.
+- **Vetted before the first move:** `EpicsInstrument.plan_scan` runs every point of the scan through `vet()` (armed, commandable, green tick on the Devices page, verified mapping, the control's own range, record units, soft limits, step count). One failing point refuses the whole scan; nothing has moved. `set()` then checks each point again.
+- **Moves:** other mapped motors move in chunks of at most 0.5 mm / 0.25 deg (`GENERIC_STEP`); the station motors keep their own step limits. Each move is in `real_commands.jsonl`.
+- **Detectors:** a real ion chamber (raw scaler rate; BLADE cannot start a scaler count, so `dwell_s` waits after each move for a fresh count: the scaler must be auto-counting) or `cam_sum:<camera>` (fresh frame after the move). `mu_t` is simulator-only. The scan leaves the control at its END value and reports `before`.
+- Scans of `und.gap`, the mono (`hem.*`), slits, foils and shutters (`vbl_gap_scan`, `vbl_th2_scan`, `vbl_edge_scan`, `vbl_slit_ic_scan`, ...) stay simulation-only and say so.
+
+## The BLADE home (`~/.blade`), device history and checkpoints
+
+Everything BLADE produces while it runs lives in `~/.blade` (override: `$BLADE_HOME`), one container per beamline, separate from the repository and the knowledge tree (`blade/home.py` writes a README there):
+
+    ~/.blade/beamlines/<beamline>/devices/      device syncs (snapshots/, active.json) + access.json (green tick / red cross)
+                                 /history/      devices.json (id -> small integer), last.json, log/<UTC day>.jsonl[.gz]  - CHANGES only
+                                 /checkpoints/  index.jsonl + objects/<xx>/<hash>.json  - device states, stored once
+                                 /audit/        commands.jsonl  - every real motor command and refusal
+
+- **History** (`blade/history.py`): a value is stored only when it changed by more than 1e-4 mm/deg since the last stored value; a device id is stored once and log lines use its index (`[unix_s, idx, value, source]`, source m = BLADE move, c = checkpoint, y = sync, t = tracker); days before today are gzip-compressed. In REAL mode a tracker thread reads the RBV of every commandable and every ticked motor every 20 s (`$BLADE_TRACK_S`, 0 = off). Scalers are not tracked. Tools: `device_history`; the Devices `i` popup shows the last changes.
+- **Checkpoints** (`blade/checkpoints.py`): the readback of every commandable control, taken automatically BEFORE and AFTER every real scan (`vbl_scan`, `vbl_find_pin`, `vbl_centre_pin`, `vbl_align_pin_axis`; the after one is taken even if the scan fails, and says so) and on demand. A state is a content-hashed object written once, so identical states (e.g. after scan N = before scan N+1) share one file; the index line is ~200 bytes. Nothing is deleted automatically.
+- **Restore** (`checkpoint_restore`, or Preview / Restore on the Devices page): a real move. It is planned first; every change must pass the normal move checks (REAL armed, green tick, mapping, soft limits, units) or the whole restore is refused before anything moves; a before-restore and an after-restore checkpoint are taken. Default is a dry run (`apply=False`).
+- **/vbl in REAL mode:** the Operator-actions card is live. Buttons for actions that cannot run on the real beamline (undulator, mono, slits, camera settings, simulator-only analysis) are painted RED and show the reason when clicked (`blade/real_support.py`, `GET /api/vbl/support`); the generic device scan and find / centre pin run on the real devices.

@@ -33,7 +33,11 @@ KINDS = {
     "data":        dict(dir="data",        env=("BLADE_DATA",),           doc="raw beamline data: scans, frames, pictures, screenshots"),
     "twin_photos": dict(dir="twin_photos", env=("BLADE_TWIN_PHOTOS",),    doc="reference photos / CS-Studio screenshots cited by the twin's photos.json"),
     "runs":        dict(dir="runs",        env=("BLADE_RUNS",),           doc="alignment run folders, live frames, virtual-beamline sessions"),
-    "devices":     dict(dir="devices",     env=("BLADE_DEVICES",),         doc="local cache of device syncs (devices/snapshots/devices_<UTC>.json, one per sync, never overwritten) + active.json"),
+    # in the BLADE home (~/.blade, blade/home.py), not in the knowledge tree: what BLADE produces while it runs
+    "devices":     dict(dir="devices",     env=("BLADE_DEVICES",),         home=True, doc="local cache of device syncs (devices/snapshots/devices_<UTC>.json, one per sync, never overwritten) + active.json + access.json"),
+    "history":     dict(dir="history",     env=("BLADE_HISTORY",),         home=True, doc="device readback history: only CHANGES are stored (history/log/<day>.jsonl[.gz])"),
+    "checkpoints": dict(dir="checkpoints", env=("BLADE_CHECKPOINTS",),     home=True, doc="device-state checkpoints (before / after every scan) that real devices can be restored from"),
+    "audit":       dict(dir="audit",       env=("BLADE_AUDIT",),           home=True, doc="every real motor command and refusal (commands.jsonl)"),
     "edits":       dict(dir="edits",       env=("BLADE_EDITS",),          doc="audit log (edits.jsonl) of every change made through the GUI editor"),
     "scratch":     dict(dir="scratch",     env=("BLADE_SCRATCH",),        doc="exploratory work and caches"),
     # not produced by BLADE: an existing checkout/download that is only READ
@@ -90,6 +94,10 @@ def knowledge_dir(kind, beamline=None):
         o = o.get(bl)
     if o:
         return Path(o).expanduser()
+    if KINDS[kind].get("home"):
+        from . import home
+        home.ensure()
+        return home.beamline_dir(bl, KINDS[kind]["dir"])
     return KNOWLEDGE_ROOT / bl / KINDS[kind]["dir"]
 
 
