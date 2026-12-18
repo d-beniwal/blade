@@ -124,7 +124,8 @@ def restore(inst, cid, apply=False):
     blockers = []
     for r in todo:
         try:
-            inst.vet(r["control"], r["saved"])
+            with inst.long_moves():                      # a restore is a person-approved return to a saved state: no per-command travel limit
+                inst.vet(r["control"], r["saved"])
         except (MoveRefused, NotArmed) as ex:
             blockers.append(f"{r['control']}: {ex}")
     plan = {"checkpoint": e, "moves": [{k: r[k] for k in ("control", "saved", "now")} for r in todo], "unchanged": sum(1 for r in rows if not r["move"] and not r["why"]),
@@ -140,7 +141,8 @@ def restore(inst, cid, apply=False):
     err = None
     try:
         for r in todo:
-            inst.set(r["control"], r["saved"])
+            with inst.long_moves():
+                inst.set(r["control"], r["saved"])
             done.append(r["control"])
     except BaseException as ex:
         err = ex

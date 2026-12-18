@@ -177,17 +177,23 @@ def vbl_scan(control: str, start: float, stop: float, n: int = 21, detector: str
             raise ValueError("n must be between 2 and 500 on the real beamline")
         xs = np.linspace(start, stop, int(n))
         plan = w.plan_scan(control, xs)              # every point vetted, nothing has moved yet
+        dwell = float(dwell_s)
+        if not detector.startswith("cam_sum:"):      # a count that was already running when the stage stopped is contaminated: wait for a full fresh one (>= 2 count times, read from the scaler)
+            try:
+                dwell = max(dwell, 2.2 * w.read_float(w.ics[detector].time_pv))
+            except Exception:
+                pass
         before = w.ctl(control)
         ys = []
         from .. import checkpoints
         with checkpoints.around(w, "vbl_scan", {"control": control, "start": start, "stop": stop, "n": int(n), "detector": detector}, f"scan of {control}") as cp:
             for x in xs:
                 w.set(control, float(x))
-                w.wait(dwell_s)
+                w.wait(dwell)
                 ys.append(float(w.frame(detector.split(":")[1], bin_=4).astype(np.float64).sum()) if detector.startswith("cam_sum:") else w.ic_kHz(detector))
         pk, fwhm = P._fit_peak(xs, ys)
         return {"control": control, "x": xs.tolist(), "y": [round(float(v), 4) for v in ys], "peak": pk, "fwhm": fwhm, "detector": detector, "mode": "real",
-                "before": before, "left_at": float(xs[-1]), "record": plan["record"], "checkpoints": {"before": cp["before"], "after": cp["after"], "scan": cp["scan"]}}
+                "before": before, "left_at": float(xs[-1]), "dwell_s_used": dwell, "record": plan["record"], "checkpoints": {"before": cp["before"], "after": cp["after"], "scan": cp["scan"]}}
     w = _w(session)
     xs = np.linspace(start, stop, n)
     ys = []

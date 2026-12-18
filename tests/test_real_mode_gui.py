@@ -97,6 +97,20 @@ except Exception as e:
 del sys.modules["epics"]
 print("PASS a reader created during REAL mode leaves pyepics' writes alone; afterwards the tripwire is installed again")
 
+# ---- 5: the operator STOP (ribbon button + endpoint): header-guarded, disarms, stops motors; re-arm needs the typed text
+mode.set_mode("real", confirm="REAL BEAMLINE", instrument=inst)
+assert b'id="bstop"' in call("/vbl")[1] and b"/api/mode/stop" in call("/vbl")[1]
+assert call("/api/mode/stop", {}, hdr=False)[0] == 403 and inst.armed
+st, b = call("/api/mode/stop", {})
+S = j(b)
+assert st == 200 and S["stopped"] is True and S["armed"] is False and S["mode"] == "REAL BEAMLINE" and not inst.armed
+assert j(call("/api/mode")[1])["armed"] is False
+st, b = call("/api/mode/set", {"mode": "real", "confirm": "no"})
+assert st >= 400 and not inst.armed
+st, b = call("/api/mode/set", {"mode": "real", "confirm": "REAL BEAMLINE"})
+assert st == 200 and inst.armed and j(b)["armed"] is True and j(b)["stopped"] is False, (st, b[:200])
+print("PASS STOP button/endpoint: needs the header, disarms and keeps REAL mode; re-arming needs the typed confirmation")
+
 mode.set_mode("simulation")
 st, b = call("/api/vbl/set", {"name": "samE.y", "value": 1.0})
 assert st != 409, "VBL endpoints still blocked after switching back"

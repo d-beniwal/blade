@@ -84,14 +84,12 @@ def set_mode(mode: str, confirm: str = "") -> dict:
     return _mode.set_mode(mode, confirm)
 
 
-@tool("core", needs_run=False, moves=True)
+@tool("core", needs_run=False)
 def real_stop() -> dict:
-    """Ask the real motors that BLADE has touched to stop (best effort). Safe in any mode."""
+    """EMERGENCY STOP of the real beamline: disarms BLADE's real instrument (no further move, scan point or procedure step can start) and asks every motor BLADE has touched to stop.
+    A running scan/procedure aborts. Needs no confirmation and is safe in any mode. Re-arming needs the person's typed confirmation (set_mode 'real' + confirm)."""
     from . import mode
-    if not mode.is_real():
-        return {"stopped": False, "note": "mode is SIMULATION; nothing to stop"}
-    mode.real_instrument().emergency_stop()
-    return {"stopped": True}
+    return mode.emergency_stop("MCP real_stop")
 
 
 @tool("core", needs_run=False)

@@ -164,6 +164,12 @@ class H(BaseHTTPRequestHandler):
                 except edit_api.EditError as e:
                     return self._send({"error": str(e)}, code=403)
                 return self._send(bbl.set_current(body.get("id", "")))
+            if u.path == "/api/mode/stop":                              # OPERATOR STOP: disarm + stop the motors. Local-only header guard, no confirmation (a stop must never be hard to press)
+                try:
+                    edit_api.check_request(self.headers)
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                return self._send(bmode.emergency_stop("GUI STOP button"))
             if u.path in ("/api/mode/preflight", "/api/mode/set"):       # same local-only + header guard as the editors: a page on another site must not be able to arm the beamline
                 try:
                     edit_api.check_request(self.headers)

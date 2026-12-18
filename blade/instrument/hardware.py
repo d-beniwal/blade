@@ -19,6 +19,8 @@ What changed from the old backend (the logic above is unchanged):
 Reads still go through blade/instrument/readonly.py (name allow-list, GET only)."""
 import json
 import math
+import os
+from contextlib import contextmanager
 import time
 import numpy as np
 from datetime import datetime, timezone
@@ -27,12 +29,13 @@ from .. import paths
 from .. import access
 from .base import ReadOnlyError
 from .epics import EpicsReader, _GetOnlyChannel, validate_name, Unmapped
-from .readonly import Reader
+from .readonly import Reader, attach_thread
 
 ROLES = ("omega", "x", "y", "z", "base")
 GENERIC_STEP = {"mm": 0.5, "deg": 0.25}     # chunk size for mapped motors other than the station's five (one set() is split into steps of at most this)
 # controls that are never commandable through the generic path even if they were mapped: undulator / mono / foils / attenuators / shutters / cameras need their own reviewed drivers
 GENERIC_EXCLUDED = ("und.", "hem.", "foil", "atten", "fs", "shutter", "ring.", "steer.", "gh1.", "pg1.", "pg5.", "retiga2.")
+MAX_MOVE_MM = float(os.environ.get("BLADE_MAX_MOVE_MM", "10"))   # one linear move command may not travel farther than this (a typo, a wrong frame, or a simulator prior far from the real position is refused, not executed)
 MAX_CHUNKS = 200                      # one set() never turns into more chunks than this (a typo like 250 instead of 2.5 mm is refused, not executed)
 PVA_REQUEST = "field(value,dimension,uniqueId,attribute,codec,uncompressedSize)"
 
@@ -79,6 +82,8 @@ class EpicsInstrument(EpicsReader):
         self._grab_fn = grab
         self.settle_frames = int(settle_frames)
         self._armed = False
+        self._long = 0                                      # >0 inside long_moves() (a person-approved checkpoint restore)
+        self._stopped = False                               # set by stop_all (operator STOP); cleared only by a deliberate arm()
         self._motors = {}
         self._chans = {}
         self._moved = True                                  # a frame taken before the first move still waits for fresh frames
@@ -113,6 +118,28 @@ class EpicsInstrument(EpicsReader):
 
     def arm(self):
         self._armed = True
+        self._stopped = False
+
+    @contextmanager
+    def long_moves(self):
+        """Lift the per-command travel limit (MAX_MOVE_MM) for a restore the person approved after seeing its plan. Everything else (ticks, soft limits, units, chunking) still applies."""
+        self._long += 1
+        try:
+            yield
+        finally:
+            self._long -= 1
+
+    @property
+    def stopped(self):
+        return self._stopped
+
+    def stop_all(self, why="operator"):
+        """OPERATOR STOP, callable from any thread at any time: disarm FIRST (so no further chunk, scan point or procedure step can start - every move re-checks arming), then ask every
+        motor this instrument has touched to stop. A move in flight ends with a readback mismatch, which aborts the running scan/procedure. Re-arming is a separate, typed action."""
+        self._armed = False
+        self._stopped = True
+        self._log(event="operator_stop", why=why)
+        self.emergency_stop()
 
     def disarm(self):
         self._armed = False
@@ -148,6 +175,7 @@ class EpicsInstrument(EpicsReader):
 
     def preflight(self):
         """Read-only check of everything a move needs, per commandable control. Returns {ready, controls: {name: {...}}, blockers: [...]}; moves nothing."""
+        attach_thread()
         out, blockers = {}, []
         for name, (role, rec) in self.writable_controls.items():
             e = self.map.get(name)
@@ -206,9 +234,11 @@ class EpicsInstrument(EpicsReader):
     def vet(self, name, value):
         """EVERY check a move needs, without moving anything (reads the record's units, soft limits and readback). Returns the plan {record, role, target, here, chunks, ...};
         raises MoveRefused / NotArmed with the reason. `set` calls this, and so does `plan_scan` (a scan is vetted point by point BEFORE its first move)."""
+        attach_thread()
         if not self._armed:
-            self._log(event="refused", control=name, value=value, why="not armed")
-            raise NotArmed(f"refusing to set {name!r}: REAL BEAMLINE mode is not armed (blade.mode.set_mode('real', confirm=...))")
+            why = "stopped by the operator (STOP); re-arm with the typed confirmation" if self._stopped else "not armed (blade.mode.set_mode('real', confirm=...))"
+            self._log(event="refused", control=name, value=value, why=why)
+            raise NotArmed(f"refusing to set {name!r}: REAL BEAMLINE mode is {why}")
         from .. import beamline
         if cfg.PROFILE != self.profile_id or beamline.current_id() != self.profile_id:
             self._log(event="refused", control=name, value=value, why="profile changed")
@@ -251,6 +281,10 @@ class EpicsInstrument(EpicsReader):
             self._log(event="refused", control=name, value=value, target=target, why="soft limits", limits=[lo, hi])
             raise MoveRefused(f"{name}: target {target:.4f} {want} (sim value {value}) is outside the soft limits [{lo}, {hi}]")
         here = self.read_float(e.pv_name)
+        if want == "mm" and not self._long and abs(target - here) > MAX_MOVE_MM:
+            self._log(event="refused", control=name, value=value, target=target, start=here, why=f"travel {abs(target - here):.2f} mm > {MAX_MOVE_MM:g}")
+            raise MoveRefused(f"{name}: this command would travel {abs(target - here):.2f} mm (from {here:.3f} to {target:.3f}); the limit per command is {MAX_MOVE_MM:g} mm "
+                              "($BLADE_MAX_MOVE_MM). Move closer in steps (vbl_set) first - a simulator prior or a wrong coordinate frame must not drive the stage across its travel")
         lim = self._step_limit(role, want)
         n = 1 if not lim else max(1, int(math.ceil(abs(target - here) / lim - 1e-12)))
         if n > MAX_CHUNKS:
@@ -277,6 +311,9 @@ class EpicsInstrument(EpicsReader):
         self._log(strict=True, event="command", control=name, record=rec, sim_value=value, target=target, start=here, chunks=n)
         self._moved = True
         for k in range(1, n + 1):
+            if not self._armed:                              # STOP / disarm between chunks: the move ends where it is
+                self._log(event="failed", control=name, record=rec, chunk=k, of=n, error="disarmed during the move")
+                raise MoveFailed(f"{name}: stopped before chunk {k}/{n} (disarmed / operator STOP); the stage is where it stopped")
             step_to = here + (target - here) * k / n
             tol = cfg.OMEGA_TOL_DEG if role == "omega" else max(0.002, abs(target - here) / n * 0.05)
             try:
@@ -298,6 +335,7 @@ class EpicsInstrument(EpicsReader):
 
     def emergency_stop(self):
         """Ask every motor this instrument has touched to stop (the old backend's failure behaviour: stop, then raise). Best effort; never raises."""
+        attach_thread()
         for rec, m in list(self._motors.items()):
             try:
                 m.stop()

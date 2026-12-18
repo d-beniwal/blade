@@ -77,6 +77,18 @@ def _disable_writes(epics_mod):
 # ---- end TRIPWIRE ------------------------------------------------------------------------------------------------------------------------------------
 
 
+def attach_thread():
+    """pyepics: a thread must be attached to the process' channel-access context before it touches a channel. The GUI serves every request in a NEW thread and the history tracker
+    and the device sync run in their own, so every network call attaches first (cheap when already attached; harmless without pyepics)."""
+    try:
+        import epics
+        ca = getattr(epics, "ca", None)
+        if ca is not None and hasattr(ca, "use_initial_context"):
+            ca.use_initial_context()
+    except Exception:
+        pass
+
+
 # ---- the ONLY place that reads from the network --------------------------------------------------------------------------------------------------------
 class Reader:
     """backend 'pyepics' (epics.caget) or 'caget' (EPICS base command). Both issue a channel-access GET only."""
@@ -104,14 +116,31 @@ class Reader:
             self._exe = exe
             self.backend = "caget"
 
-    def _read(self, pv):
+    def _read(self, pv, numeric=False):
+        """The one network read. numeric=True returns the full-precision value (caget as_string=False / `caget -g15`); the text form is rounded to the record's display precision."""
         validate_pv(pv)                                          # re-checked right at the network boundary
         if self._epics is not None:
-            v = self._epics.caget(pv, as_string=True, timeout=self.timeout, use_monitor=False)
-            return None if v is None else str(v)
-        r = subprocess.run([self._exe, "-t", "-w", str(self.timeout), pv], capture_output=True, text=True, timeout=self.timeout + 3, shell=False)
+            attach_thread()
+            v = self._epics.caget(pv, as_string=not numeric, timeout=self.timeout, use_monitor=False)
+            return None if v is None else (float(v) if numeric else str(v))
+        cmd = [self._exe, "-t", "-w", str(self.timeout), pv]
+        if numeric:
+            cmd.insert(2, "-g15")                                # 15 significant digits instead of the record's display precision
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=self.timeout + 3, shell=False)
         out = (r.stdout or "").strip()
-        return out if r.returncode == 0 and out else None
+        if not (r.returncode == 0 and out):
+            return None
+        return float(out) if numeric else out
+
+    def read_num(self, pv):
+        """('ok', float) with the FULL-precision value; ('no_response', '') / ('error', why) otherwise. Used for positions and scaler values."""
+        try:
+            v = self._read(pv, numeric=True)
+        except ReadOnlyViolation:
+            raise
+        except Exception as e:
+            return "error", f"{type(e).__name__}: {e}"
+        return ("ok", v) if v is not None else ("no_response", "")
 
     def read(self, pv):
         try:

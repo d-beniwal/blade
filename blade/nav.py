@@ -35,6 +35,7 @@ body{{padding-left:{WIDTH}px!important}}
 #bnav .blk>label,#bnav .blk>.lab{{display:block;font:700 9.5px/1 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--mute,#677386);margin-bottom:5px}}
 #bmode button{{display:block;width:100%;font:800 13px/1.15 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;padding:9px 4px;border-radius:7px;cursor:pointer;border:2px solid var(--warn,#a96a08);background:var(--warnbg,#fdf1dc);color:var(--warn,#a96a08)}}
 #bmode.real button{{background:var(--bad,#c0352b);color:#fff;border-color:var(--bad,#c0352b)}}
+#bmode #bstop{{margin-top:6px;background:#7a0f08;color:#fff;border:2px solid #fff;font-size:14px;padding:11px 4px;box-shadow:0 0 0 2px var(--bad,#c0352b)}}#bmode:not(.real) #bstop{{display:none}}#bmode.off button:first-child{{background:#444;border-color:#444}}
 #bmode small,#bbl small{{display:block;margin-top:4px;font-size:10px;color:var(--mute,#677386)}}
 #bbl select{{width:100%;font:600 12.5px system-ui,sans-serif;padding:6px 4px;border:1px solid var(--line,#dde2ea);border-radius:6px;background:var(--panel,#fff);color:var(--ink,#1b2330);cursor:pointer}}
 #bbl select:disabled{{opacity:.6;cursor:not-allowed}}#bbl .err{{color:var(--bad,#c0352b);font-weight:600}}
@@ -83,7 +84,7 @@ def ribbon(active, state=None):
     tw = f'profile {html.escape(cur.get("id", ""))} · twin {html.escape(cur.get("twin", ""))}' if cur else ""
     return (f'<nav id="bnav" aria-label="BLADE pages"><div class="mark">BLADE</div>'
             f'<div class="blk{" real" if real else ""}" id="bmode"><span class="lab">Mode</span><button type="button" title="Global mode for ALL of BLADE: click to switch">'
-            f'<span class="m">{"REAL BEAMLINE" if real else "SIMULATION"}</span></button><small>{"commands the real motors" if real else "nothing touches hardware"}</small></div>'
+            f'<span class="m">{"REAL BEAMLINE" if real else "SIMULATION"}</span></button><button type="button" id="bstop" title="EMERGENCY STOP: disarm BLADE and stop every motor it moved">&#9632; STOP</button><small>{"commands the real motors" if real else "nothing touches hardware"}</small></div>'
             f'<div class="blk" id="bbl"><label for="bblsel">Beamline</label><select id="bblsel" title="Global beamline profile for ALL of BLADE"{dis}>{opts}</select>'
             f'<small>{tw}</small></div>'
             f'<div class="pages">{"".join(items)}</div></nav>')
@@ -93,7 +94,7 @@ MODE_JS = r"""<script id="blade-mode-js">(function(){
 var box=document.getElementById('bmode');if(!box)return;var btn=box.querySelector('button'),sel=document.getElementById('bblsel'),info=document.querySelector('#bbl small'),
  H={'Content-Type':'application/json','X-Blade-Edit':'1'},cur={mode:'SIMULATION'},TABS=__TABS__,SECT=__SECT__;
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
-function paint(s){cur=s;var real=s.mode==='REAL BEAMLINE',k=real?'real':'sim';box.className='blk'+(real?' real':'');btn.firstChild.textContent=s.mode;box.querySelector('small').textContent=real?'commands the real motors':'nothing touches hardware';
+function paint(s){cur=s;var real=s.mode==='REAL BEAMLINE',k=real?'real':'sim';var off=real&&s.armed===false;box.className='blk'+(real?' real':'')+(off?' off':'');btn.firstChild.textContent=off?'REAL - DISARMED':s.mode;box.querySelector('small').textContent=off?'STOPPED: click to re-arm':real?'commands the real motors':'nothing touches hardware';
  btn.title=real?'REAL BEAMLINE - click to return to SIMULATION':'SIMULATION - click to switch to REAL BEAMLINE';
  if(real)document.documentElement.setAttribute('data-real','1');else document.documentElement.removeAttribute('data-real');document.documentElement.setAttribute('data-mode',k);
  Object.keys(TABS).forEach(function(t){var n=document.querySelector('[data-tab-status="'+t+'"]');if(n){n.textContent=TABS[t][k];n.className=(real&&t==='loop')?'live':''}});
@@ -106,6 +107,9 @@ async function post(u,b){var r=await fetch(u,{method:'POST',headers:H,body:JSON.
 if(sel){var last=sel.value;sel.onchange=async function(){var want=sel.value;try{await post('/api/beamline/set',{id:want});location.reload()}catch(e){sel.value=last;if(info){info.textContent=e.message;info.className='err'}}}}
 function dialog(){var ov=el('div');ov.id='bmdlg';var p=el('div','p');ov.appendChild(p);document.body.appendChild(ov);var close=function(){ov.remove()};ov.onclick=function(e){if(e.target===ov)close()};
  var bl=(cur.beamline&&cur.beamline.label)||'';
+ if(cur.mode==='REAL BEAMLINE'&&cur.armed===false){p.appendChild(el('h3',null,'BLADE is DISARMED (stopped)'));p.appendChild(el('div',null,'No move can start. Re-arm only when the stage is safe: this repeats the pre-flight and needs the typed confirmation. Switching to SIMULATION keeps it disarmed.'));
+  var ri=el('input');ri.placeholder='type REAL BEAMLINE to re-arm';p.appendChild(ri);var rm=el('div','bad');p.appendChild(rm);var rr=el('div','r'),rc=el('button',null,'Cancel'),rg=el('button','go','Re-arm'),rs=el('button',null,'Switch to SIMULATION');rc.onclick=close;rg.disabled=true;ri.oninput=function(){rg.disabled=ri.value!=='REAL BEAMLINE'};
+  rg.onclick=async function(){rg.disabled=true;try{paint(await post('/api/mode/set',{mode:'real',confirm:ri.value}));close()}catch(e){rm.textContent=e.message;rg.disabled=false}};rs.onclick=async function(){try{paint(await post('/api/mode/set',{mode:'simulation'}));close()}catch(e){rm.textContent=e.message}};rr.append(rc,rs,rg);p.appendChild(rr);return}
  if(cur.mode==='REAL BEAMLINE'){p.appendChild(el('h3',null,'Switch back to SIMULATION?'));p.appendChild(el('div',null,'The real instrument is disarmed and disconnected for the whole of BLADE. Nothing moves.'));
   var r=el('div','r'),c=el('button',null,'Cancel'),g=el('button',null,'Switch to SIMULATION');c.onclick=close;g.onclick=async function(){try{paint(await post('/api/mode/set',{mode:'simulation'}));close()}catch(e){p.appendChild(el('div','bad',e.message))}};r.append(c,g);p.appendChild(r);return}
  p.appendChild(el('h3',null,'Switch BLADE to REAL BEAMLINE'+(bl?' - '+bl:'')));
@@ -119,7 +123,7 @@ function dialog(){var ov=el('div');ov.id='bmdlg';var p=el('div','p');ov.appendCh
   out.appendChild(el('div',pf.ready?'good':'bad',pf.ready?'Pre-flight passed: all motors reachable, units right, mappings verified.':'Not ready - the switch stays disabled:'));
   (pf.blockers||[]).forEach(function(b){out.appendChild(el('div','bad','- '+b))});Object.keys(pf.controls||{}).forEach(function(k){var c=pf.controls[k];out.appendChild(el('div',null,k+'  '+(c.record||'')+'  '+(c.units||'?')+'  limits '+JSON.stringify(c.limits||[])+'  map: '+(c.mapping||'none')))});
   inp.disabled=!ready;upd();if(ready)inp.focus()}).catch(function(e){out.textContent='';out.appendChild(el('div','bad','Pre-flight failed: '+e.message))})}
-btn.onclick=dialog;poll();setInterval(poll,8000);})();</script>"""
+btn.onclick=dialog;var stp=document.getElementById('bstop');if(stp)stp.onclick=async function(){stp.disabled=true;try{paint(await post('/api/mode/stop',{}))}catch(e){alert('STOP request failed: '+e.message+'  -> switch the mode to SIMULATION or stop the motors by hand')}stp.disabled=false};poll();setInterval(poll,8000);})();</script>"""
 
 
 def _js():

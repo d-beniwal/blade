@@ -56,7 +56,8 @@ class EpicsReader(Instrument):
         return self._reader.read(validate_pv(pv))
 
     def read_float(self, pv):
-        st, v = self.read_pv(pv)
+        num = getattr(self._reader, "read_num", None)          # full precision when the reader can (a position must not be rounded to the record's display digits)
+        st, v = (num(validate_pv(pv)) if num else self.read_pv(pv))
         if st != "ok":
             raise ConnectionError(f"{pv}: {st} {v}")
         return float(v)

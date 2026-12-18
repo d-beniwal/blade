@@ -221,18 +221,31 @@ def sync(read_pv, twin=None, source="epics", mode="REAL BEAMLINE", note="", comm
     try:
         reads = {}
         out_cats, counts, comm = [], {"ok": 0, "partial": 0, "no_response": 0, "error": 0, "listed": 0}, set(commandable)
+
+        def one(d):
+            r = read_device(read_pv, d)
+            with _LOCK:
+                _JOB["done"] += 1
+            return r
+        flat = [d for c in inv["categories"] for d in c["devices"]]
+        workers = max(1, int(os.environ.get("BLADE_SYNC_WORKERS", "8")))      # reads only; ~250 devices x ~25 fields would take minutes one by one on a real network
+        if workers == 1:
+            results = [one(d) for d in flat]
+        else:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="blade-sync") as ex:
+                results = list(ex.map(one, flat))
+        it = iter(results)
         for c in inv["categories"]:
             rows = []
             for d in c["devices"]:
-                r = read_device(read_pv, d)
+                r = next(it)
                 if d["kind"] == "motor" and d["pv"] in comm:
                     r["commandable"] = True
                 counts[r["status"]] = counts.get(r["status"], 0) + 1
                 if d["kind"] == "motor" and (r.get("values") or {}).get("RBV") is not None:
                     reads[d["pv"]] = r["values"]["RBV"]
                 rows.append(r)
-                with _LOCK:
-                    _JOB["done"] += 1
             out_cats.append({"id": c["id"], "label": c["label"], "devices": rows})
         now = datetime.now(timezone.utc)
         doc = {"schema": 1, "beamline": twin, "utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "source": source, "mode": mode, "note": note,

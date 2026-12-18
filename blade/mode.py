@@ -55,6 +55,9 @@ def set_mode(target, confirm="", instrument=None, **kw):
         if confirm != CONFIRM:
             raise ModeError(f"switching to {REAL} needs confirm='{CONFIRM}' typed by the person at the beamline; the mode stays {_S['mode']}")
         if _S["mode"] == REAL:
+            inst = _S["inst"]
+            if inst is not None and not inst.armed:          # after an operator STOP: the same typed confirmation arms it again (pre-flight first)
+                return rearm(confirm)
             return status()
         from . import beamline, config as cfg
         bl = beamline.current()
@@ -75,12 +78,37 @@ def set_mode(target, confirm="", instrument=None, **kw):
         return status()
 
 
+def emergency_stop(why="operator"):
+    """OPERATOR STOP (any thread, any time, no confirmation): disarm the real instrument so no further move can start, then stop every motor it touched. A running scan or procedure
+    aborts at its next step. The mode stays REAL BEAMLINE (connection kept); `rearm(confirm)` - or set_mode('real', confirm) - arms it again after a preflight."""
+    inst = _S["inst"]                                            # no lock: a STOP must never wait behind another action
+    if _S["mode"] != REAL or inst is None:
+        return {**status(), "stopped": False, "note": "mode is SIMULATION; nothing to stop"}
+    inst.stop_all(why)
+    return {**status(), "stopped": True}
+
+
+def rearm(confirm=""):
+    """Arm the REAL instrument again after a STOP: needs the typed confirmation and a passing pre-flight."""
+    with _LOCK:
+        inst = _S["inst"]
+        if _S["mode"] != REAL or inst is None:
+            raise ModeError("REAL BEAMLINE mode is not active; switch to it first")
+        if confirm != CONFIRM:
+            raise ModeError(f"re-arming needs confirm='{CONFIRM}' typed by the person at the beamline")
+        pre = inst.preflight()
+        if not pre["ready"]:
+            raise ModeError(f"pre-flight failed, staying disarmed: {pre['blockers']}")
+        inst.arm()
+        return status()
+
+
 def status():
     with _LOCK:
         inst = _S["inst"]
         from . import beamline
         b = beamline.current()
-        out = {"mode": _S["mode"], "armed": bool(inst and inst.armed), "writable_controls": sorted(inst.writable_controls) if inst else [],
+        out = {"mode": _S["mode"], "armed": bool(inst and inst.armed), "stopped": bool(inst and getattr(inst, "stopped", False)), "writable_controls": sorted(inst.writable_controls) if inst else [],
                "beamline": {"id": b.id, "label": b.label, "twin": b.twin, "has_real": b.has_real, "has_simulator": b.has_simulator}}
         if _S["mode"] == SIMULATION:
             out["note"] = f"default; to command the real beamline: set_mode('real', confirm='{CONFIRM}')"
