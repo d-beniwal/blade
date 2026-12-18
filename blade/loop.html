@@ -29,6 +29,13 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:
 details.cat{border:1px solid var(--line);border-radius:7px;margin:0 0 6px}details.cat>summary{cursor:pointer;padding:4px 9px;font-weight:700;background:var(--bg);border-radius:7px}
 details.cat[open]>summary{border-bottom:1px solid var(--line);border-radius:7px 7px 0 0}details.cat .tbl{margin:0}
 .st.s-ok{color:var(--ok);background:var(--okbg)}.st.s-partial{color:var(--warn);background:var(--warnbg)}.st.s-no_response,.st.s-error{color:var(--bad)}.st.s-listed,.st.s-not_synced{color:var(--mute)}
+details.hut{border:1px solid var(--line);border-radius:8px;margin:0 0 8px}details.hut>summary{cursor:pointer;padding:6px 10px;font:700 13.5px system-ui;background:var(--accbg);color:var(--acc);border-radius:8px}
+details.hut[open]>summary{border-radius:8px 8px 0 0}details.hut>details.cat{margin:6px 8px}
+.info{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border:1.5px solid var(--acc);border-radius:50%;color:var(--acc);font:700 10px/1 Georgia,serif;font-style:italic;cursor:pointer;user-select:none}
+.info:hover,.info:focus{background:var(--acc);color:var(--panel);outline:none}.info.off{border-color:var(--bad);color:var(--bad)}
+#dtree .tbl{table-layout:fixed}#dtree .tbl th:nth-child(1){width:36%}#dtree .tbl th:nth-child(2){width:20%}#dtree .tbl th:nth-child(3){width:24%}#dtree .tbl th:nth-child(4){width:8%}#dtree .tbl th:nth-child(5){width:28px}#dtree .tbl td{overflow:hidden;text-overflow:ellipsis}
+#dpop{position:fixed;display:none;z-index:60;max-width:380px;max-height:70vh;overflow:auto;background:var(--panel);border:1px solid var(--acc);border-radius:8px;padding:8px 10px;box-shadow:0 6px 24px #0006;font-size:11.5px}
+#dpop table{border-collapse:collapse;margin-top:4px}#dpop td{padding:1px 8px 1px 0;vertical-align:top;font-family:var(--mono)}#dpop td:first-child{color:var(--mute);white-space:nowrap}
 .val{font-weight:700;text-align:right}.cmd{color:var(--warn);font-size:10px}
 </style></head><body>
 <div class="wrap">
@@ -40,8 +47,8 @@ details.cat[open]>summary{border-bottom:1px solid var(--line);border-radius:7px 
   <button id="duse" disabled title="BLADE uses this snapshot instead of the latest">Use this one</button><button id="dlatest" disabled title="BLADE follows the newest sync again">Follow latest</button>
   <a id="draw" class="mono" href="#" target="_blank" rel="noopener" title="the stored snapshot incl. all metadata (velocities, limits, ...)">json</a>
   <input id="dfilter" placeholder="filter devices / PVs" style="width:170px"><span class="mute" id="dstatus"></span></div>
- <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. The table shows readbacks only. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
- <div id="dtree"></div></div>
+ <div class="mute" style="margin:5px 0">Sync reads every device (GET only; needs REAL BEAMLINE mode) and stores the readback <b>and</b> the metadata (velocities, soft / dial limits, limit switches, ...) as a new snapshot in this beamline's local cache. Devices are grouped by hutch, then by category; the table shows readbacks. Hover or click the <b>i</b> of a device for all its stored metadata. Older snapshots stay saved; BLADE uses the latest sync by default.</div>
+ <div id="dtree"></div><div id="dpop" role="tooltip"></div></div>
 <details id="loopdet" class="card"><summary style="cursor:pointer;font-weight:700">Sync &amp; Loop - bring the simulator in line with the beamline and propose changes</summary>
 <div class="banner" id="banner">The loop only READS the beamline and PROPOSES - in either mode. Real values enter the simulator only through verified PV mappings - nothing is guessed.</div>
 <div class="card"><h2>The loop</h2><div>read PVs (+1 frame) &rarr; <b>sync</b> the simulator &rarr; <b>estimate</b> hidden offsets from scans/frames &rarr; <b>propose</b> by running a procedure on a copy &rarr; a person applies &rarr; read again. Playbook: <span class="mono">playbooks/loop.md</span>.</div></div>
@@ -121,12 +128,28 @@ fetch('/api/mode').then(r=>r.json()).then(m=>{paintMode(m);devPaint(m)}).catch((
 // ---- Devices: tree of every device with its current readback; sync + local snapshot cache ----
 let DV=null,dview=null,dwatch=null,drealmode=false;
 const dcls=s=>'st s-'+s;
+const HUT=['SRC','A','B','C','E',''];
+const hlabel=h=>h?(h==='SRC'?'Source / front end':'Hutch '+h):'General (no hutch)';
+function flat(o,pre,out){for(const k in o){const v=o[k];if(v&&typeof v==='object'&&!Array.isArray(v))flat(v,pre+k+' ',out);else out.push([pre+k,v])}return out}
+let DEVMAP={};
+function popHtml(d){const rows=[['PV',d.pv],['status',d.status.replace('_',' ')]];if(d.also_in&&d.also_in.length)rows.push(['also listed under',d.also_in.join(', ')]);if(d.missing_fields&&d.missing_fields.length)rows.push(['fields not read',d.missing_fields.join(', ')]);
+ flat(d.meta||{},'',rows);return `<b>${esc(d.label)}</b><table>`+rows.filter(r=>r[0]!=='note'&&!/ note$/.test(r[0])).map(r=>`<tr><td>${esc(r[0].replace(/_/g,' '))}</td><td>${r[1]==null?'<span class="mute">-</span>':esc(r[1])}</td></tr>`).join('')+'</table>'}
+function showPop(el,pin){const d=DEVMAP[el.dataset.d];if(!d)return;const p=$('dpop');if(pin&&p.dataset.pin===el.dataset.d&&p.style.display==='block'){hidePop(true);return}
+ p.innerHTML=popHtml(d);p.style.display='block';if(pin)p.dataset.pin=el.dataset.d;const r=el.getBoundingClientRect(),w=p.offsetWidth,h=p.offsetHeight;
+ p.style.left=Math.max(8,Math.min(innerWidth-w-8,r.left-w-6<8?r.right+6:r.left-w-6))+'px';p.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top-10))+'px'}
+function hidePop(force){const p=$('dpop');if(force||!p.dataset.pin){p.style.display='none';p.dataset.pin=''}}
+function drow(d){DEVMAP[d.id]=d;const ok=d.status==='ok'||d.status==='partial';
+ const val=ok?(d.kind==='motor'?esc(d.text==null?'':d.text):d.kind==='scaler'?f(d.value,3):esc(d.text)):(d.status==='not_synced'||d.status==='listed'?'':'<span class="bad" style="font-weight:600">'+esc(d.status.replace('_',' '))+'</span>');
+ return `<tr><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td class="mute">${esc(d.pv)}</td><td class="val">${val}${d.kind==='scaler'&&d.text&&ok?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}</td><td>${esc(d.unit)}</td>`+
+  `<td><span class="info${ok?'':' off'}" tabindex="0" role="button" aria-label="information about ${esc(d.label)}" data-d="${esc(d.id)}">i</span></td></tr>`}
 function drender(){
- if(!DV)return;const q=($('dfilter').value||'').toLowerCase();let n=0,tot=0;
- const open=new Set([...document.querySelectorAll('#dtree details.cat[open]')].map(e=>e.dataset.cat));const first=!document.querySelector('#dtree details.cat');
- $('dtree').innerHTML=DV.categories.map(c=>{const rows=c.devices.filter(d=>!q||(d.label+' '+d.pv+' '+d.hutch).toLowerCase().includes(q));tot+=c.devices.length;n+=rows.length;if(!rows.length)return'';
-  return `<details class="cat" data-cat="${esc(c.id)}"${first||open.has(c.id)||q?' open':''}><summary>${esc(c.label)} <span class="mono mute">${rows.length}</span></summary><table class="tbl"><tr><th>device</th><th>hutch</th><th>PV</th><th style="text-align:right">readback</th><th>unit</th><th>status</th></tr>`+
-   rows.map(d=>`<tr><td>${esc(d.label)}${d.commandable?' <span class="cmd" title="BLADE can move this motor in REAL BEAMLINE mode">MOVABLE</span>':''}</td><td>${esc(d.hutch)}</td><td class="mute">${esc(d.pv)}</td><td class="val">${d.status==='ok'||d.status==='partial'?(d.kind==='motor'?esc(d.text==null?'':d.text):f(d.value,3)):''}${d.kind==='scaler'&&d.text?' <span class="mute" style="font-weight:400">'+esc(d.text)+'</span>':''}${d.kind==='camera'||d.kind==='status'?esc(d.text):''}</td><td>${esc(d.unit)}</td><td><span class="${dcls(d.status)}">${esc(d.status.replace('_',' '))}</span></td></tr>`).join('')+'</table></details>'}).join('');
+ if(!DV)return;const q=($('dfilter').value||'').toLowerCase();let n=0,tot=0;DEVMAP={};
+ const open=new Set([...document.querySelectorAll('#dtree details[open]')].map(e=>e.dataset.k));const first=!document.querySelector('#dtree details');
+ const byH={};DV.categories.forEach(c=>c.devices.forEach(d=>{tot++;if(q&&!(d.label+' '+d.pv+' '+d.hutch).toLowerCase().includes(q))return;n++;((byH[d.hutch||'']=byH[d.hutch||'']||{})[c.id]=byH[d.hutch||''][c.id]||{label:c.label,rows:[]}).rows.push(d)}));
+ const hs=Object.keys(byH).sort((a,b)=>(HUT.indexOf(a)<0?9:HUT.indexOf(a))-(HUT.indexOf(b)<0?9:HUT.indexOf(b)));
+ $('dtree').innerHTML=hs.map(h=>{const cats=DV.categories.filter(c=>byH[h][c.id]),cnt=cats.reduce((a,c)=>a+byH[h][c.id].rows.length,0);
+  return `<details class="hut" data-k="h:${esc(h)}"${first||open.has('h:'+h)||q?' open':''}><summary>${esc(hlabel(h))} <span class="mono mute">${cnt}</span></summary>`+cats.map(c=>{const g=byH[h][c.id],k='c:'+h+':'+c.id;
+   return `<details class="cat" data-k="${esc(k)}"${first||open.has(k)||q?' open':''}><summary>${esc(g.label)} <span class="mono mute">${g.rows.length}</span></summary><table class="tbl"><tr><th>device</th><th>PV</th><th style="text-align:right">readback</th><th>unit</th><th></th></tr>`+g.rows.map(drow).join('')+'</table></details>'}).join('')+'</details>'}).join('');
  $('dcount').textContent=(q?n+' of ':'')+tot+' devices';
  const act=DV.active,sh=DV.shown,S=DV.summary,J=DV.job||{};
  $('dpill').textContent=sh?(sh===act?'BLADE uses: ':'viewing older: ')+DV.utc+(S?' - '+S.ok+' ok'+(S.partial?', '+S.partial+' partial':'')+(S.unreachable?', '+S.unreachable+' unreachable':''):''):'not synced yet';
@@ -143,6 +166,9 @@ $('dsync').onclick=async()=>{$('dsync').disabled=true;try{await rpost('/api/devi
 $('dsnap').onchange=()=>{dview=$('dsnap').value;dload()};$('dfilter').oninput=drender;
 $('duse').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:$('dsnap').value});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
 $('dlatest').onclick=async()=>{try{await rpost('/api/devices/use',{snapshot:null});dview=null;dload()}catch(e){$('dstatus').textContent='error: '+e.message}};
+const dt=$('dtree');dt.addEventListener('mouseover',e=>{const i=e.target.closest('.info');if(i)showPop(i,false)});dt.addEventListener('mouseout',e=>{if(e.target.closest('.info'))hidePop(false)});
+dt.addEventListener('click',e=>{const i=e.target.closest('.info');if(i)showPop(i,true)});dt.addEventListener('focusin',e=>{const i=e.target.closest('.info');if(i)showPop(i,false)});dt.addEventListener('focusout',()=>hidePop(false));
+document.addEventListener('click',e=>{if(!e.target.closest('.info')&&!e.target.closest('#dpop'))hidePop(true)});document.addEventListener('keydown',e=>{if(e.key==='Escape')hidePop(true)});
 window.addEventListener('blade-mode',e=>devPaint(e.detail));window.addEventListener('blade-beamline',()=>{dview=null;dload()});
 dload();
 

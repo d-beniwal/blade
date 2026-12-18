@@ -367,13 +367,15 @@ def _show(d):
     return {"value": None, "unit": "", "text": v.get("state") or ""}
 
 
-def display(doc=None, twin=None):
-    """The device tree for the page. With a snapshot: each device with its current readback ONLY (the metadata stays in the stored snapshot). Without: the inventory, no values."""
+def display(doc=None, twin=None, meta=False):
+    """The device tree for the page. With a snapshot: each device with its current readback (+ its stored metadata when meta=True: the page shows it in the device's info popup;
+    MCP `devices_get` leaves it out unless full). Without a snapshot: the inventory, no values."""
     if doc is None:
         return [{"id": c["id"], "label": c["label"], "devices": [{"id": d["id"], "label": d["label"], "kind": d["kind"], "hutch": d["hutch"], "pv": d["pv"], "status": "not_synced",
                  "value": None, "unit": "", "text": ""} for d in c["devices"]]} for c in inventory(twin)["categories"]]
     return [{"id": c["id"], "label": c["label"], "devices": [{"id": d["id"], "label": d["label"], "kind": d["kind"], "hutch": d["hutch"], "pv": d["pv"], "status": d["status"],
-             "commandable": bool(d.get("commandable")), **_show(d)} for d in c["devices"]]} for c in doc["categories"]]
+             "commandable": bool(d.get("commandable")), **_show(d),
+             **({"meta": d.get("meta") or {}, "also_in": d.get("also_in") or [], "missing_fields": d.get("missing_fields") or []} if meta else {})} for d in c["devices"]]} for c in doc["categories"]]
 
 
 def state(twin=None, snapshot=None):
@@ -381,7 +383,7 @@ def state(twin=None, snapshot=None):
     twin = twin or beamline.twin()
     doc = load(snapshot, twin)
     return {"twin": twin, "snapshots": list_snapshots(twin), "active": active_name(twin), "pinned": pinned(twin), "shown": doc["name"] if doc else None,
-            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin), "job": job()}
+            "utc": doc["utc"] if doc else None, "summary": doc["summary"] if doc else None, "categories": display(doc, twin, meta=True), "job": job()}
 
 
 def commandable_records():

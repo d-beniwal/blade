@@ -47,7 +47,7 @@ attenuators/filters/foils, ion chambers & scalers, detectors & cameras, shutters
 - **Sync devices** (REAL BEAMLINE mode only; MCP `devices_sync`) reads each device through the GET-only gate: motors (readback + description, units, velocity, base/min velocity,
   max velocity, backlash velocity, acceleration, soft limits `.LLM/.HLM`, dial limits `.DLLM/.DHLM`, limit switches `.LLS/.HLS`, resolution, done-moving, alarm), scaler channels
   (counts, count time, raw kHz), camera identities (only PVs on the read allow-list), the PSS beam-blocking state. An unreachable motor costs one read (the rest is skipped).
-- The table shows **readbacks only**; everything else is stored in the snapshot (the `json` link / MCP `devices_get(full=True)` shows it).
+- Devices are grouped by **hutch, then category**. The table shows **readbacks**; each device's **i** icon (hover or click) shows all its stored metadata; the whole snapshot is behind the `json` link / MCP `devices_get(full=True)`.
 - **Cache:** `<knowledge>/<beamline>/devices/snapshots/devices_<UTC>.json`, one file per sync, never overwritten or deleted. BLADE uses the LATEST by default (`devices.active()`,
   `devices.motor_meta(pv)`); "Use this one" / `devices_use(name)` pins an older snapshot, "Follow latest" releases it. Lives in the knowledge tree, not in git.
 - Values are the control system's own text (formatted with each record's display precision), as everywhere else in BLADE's read path.

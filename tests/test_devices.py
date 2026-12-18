@@ -89,7 +89,7 @@ for bad in ("../x.json", "nope.json", "/etc/passwd"):
 print("PASS cache: one file per sync, latest in use by default, older ones kept and pinnable, traversal refused")
 
 # ---- 4
-tree = D.display(D.load())
+tree = D.display(D.load())          # (MCP / default view)
 dev0 = tree[0]["devices"][0]
 assert set(dev0) <= {"id", "label", "kind", "hutch", "pv", "status", "commandable", "value", "unit", "text"}, "the page gets readbacks only: " + str(sorted(dev0))
 assert "VELO" not in json.dumps(tree) and "soft_limits" not in json.dumps(tree)
@@ -97,6 +97,8 @@ mm = D.motor_meta("1ide1:m34")
 assert mm["soft_limits"]["high"] == 28.5 and mm["readback"] == 12.3456 and mm["snapshot"] == r3["name"]
 assert D.motor_meta("nonexistent:m1") is None
 D2 = D.display(None)
+wm = D.display(D.load(), meta=True)[0]["devices"][0]
+assert "meta" in wm and "velocity_max" in next(d for c in D.display(D.load(), meta=True) for d in c["devices"] if d["kind"] == "motor" and d["status"] == "ok")["meta"], "the page gets metadata for the info popup"
 assert D2 and all(d["status"] == "not_synced" for d in D2[0]["devices"])
 print("PASS display: readbacks only; metadata served by motor_meta from the active snapshot")
 
