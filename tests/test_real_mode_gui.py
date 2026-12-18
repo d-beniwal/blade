@@ -65,9 +65,10 @@ assert not any(m.moves for m in w.motors.values()), "reading or proposing moved 
 print(f"PASS REAL mode: /api/loop/read reads {len(R['rows'])} mapped PVs, syncs + compares + saves a snapshot; /api/loop/propose returns data; no motor moved")
 
 # ---- 3
-for pth in ("/api/vbl/set", "/api/vbl/pinalign/start"):
-    st, b = call(pth, {"name": "samE.y", "value": 1.0})
-    assert st == 409 and "SIMULATOR" in j(b)["error"], (pth, st, b)
+st, b = call("/api/vbl/set", {"name": "samE.y", "value": 1.0})
+assert st == 409 and "SIMULATOR" in j(b)["error"], (st, b)
+st, b = call("/api/vbl/pinalign/start", {}, hdr=False)                                # the live pin alignment runs on the REAL stage in REAL mode, but only from a person (edit header)
+assert st == 403, (st, b)
 st, b = call("/api/vbl/tool", {"name": "vbl_gap_scan", "args": {}})                 # a scan the real beamline cannot do: refused with the reason (page paints the button red)
 assert st == 409 and j(b)["unsupported_on_real"] and "undulator" in j(b)["error"], (st, b)
 sup = j(call("/api/vbl/support")[1])["tools"]

@@ -260,7 +260,15 @@ class H(BaseHTTPRequestHandler):
                     return self._send({"error": f"{e}. Switch to REAL BEAMLINE in the left ribbon."}, code=409)
                 except (KeyError, RuntimeError) as e:
                     return self._send({"error": str(e.args[0] if isinstance(e, KeyError) else e)}, code=409)
-            if bmode.is_real() and u.path in ("/api/vbl/set", "/api/vbl/pinalign/start"):
+            if bmode.is_real() and u.path == "/api/vbl/pinalign/start":     # REAL: the pin alignment runs as a live job on the real stage (person-only, like every real move)
+                try:
+                    edit_api.check_request(self.headers)
+                    return self._send(vbl_api.pin_align_start(body))
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                except bmode.ModeError as e:
+                    return self._send({"error": str(e)}, code=409)
+            if bmode.is_real() and u.path == "/api/vbl/set":
                 return self._send({"error": "REAL BEAMLINE mode: the Virtual Beamline page shows the SIMULATOR, so its controls are disabled here (they would otherwise move the real stage "
                                             "while showing simulated values). The control panels use /api/real/set instead; switch back to SIMULATION to use the simulator."}, code=409)
             if u.path == "/api/loop/dryrun":            # a stand-in SIMULATOR plays the real beamline; nothing real is touched

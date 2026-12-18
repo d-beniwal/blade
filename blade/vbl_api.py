@@ -1,4 +1,4 @@
-"""HTTP helpers for the virtual-beamline page (/vbl) of `blade gui`. SIMULATION ONLY: these functions read and change the shared virtual-beamline session
+"""HTTP helpers for the virtual-beamline page (/vbl) of `blade gui`. Simulation, except the pin-alignment job (REAL mode runs it on the real stage): these functions read and change the shared virtual-beamline session
 (runs/vbl/default.json) and never touch hardware. Kept apart from gui.py (which is otherwise read-only)."""
 import threading
 from . import registry
@@ -55,17 +55,31 @@ def pin_align_start(body, session=store.DEFAULT):
     with _JOB_LOCK:
         if _JOB["running"]:
             return {"started": False, "reason": "a pin alignment is already running", "id": _JOB["id"]}
-        with _LOCK:
-            store.require(session)
+        from . import mode as bmode
+        real = bmode.is_real()
+        if real:
+            bmode.real_instrument()                          # raises ModeError if REAL is not active / not armed
+        else:
+            with _LOCK:
+                store.require(session)
         args = {"cam": body.get("camera") or "gh1", "tol_um": float(body.get("tol_um", 2.0)), "apply": bool(body.get("apply", True)), "centre_axis": bool(body.get("centre_axis", True)),
-                "pace_s": float(body.get("pace_s", 0.6))}
-        _JOB.update(id=_JOB["id"] + 1, running=True, events=[], result=None, stop=False, args=args, started=time.time())
+                "pace_s": float(body.get("pace_s", 0.0 if real else 0.6))}
+        _JOB.update(real=real, id=_JOB["id"] + 1, running=True, events=[], result=None, stop=False, args=args, started=time.time())
         jid = _JOB["id"]
 
     def run():
         try:
-            inst = _locked_sim(session)
-            res = PA.align_pin_axis(inst, progress=lambda e: _JOB["events"].append(e) if _JOB["id"] == jid else None, should_stop=lambda: _JOB["stop"] or _JOB["id"] != jid, **args)
+            prog = lambda e: _JOB["events"].append(e) if _JOB["id"] == jid else None
+            stop = lambda: _JOB["stop"] or _JOB["id"] != jid
+            if real:                                         # the REAL stage: same single-plan guard + checkpoints as the registry tool; images and readbacks come from the real devices
+                from .procedures.tools import _real_checkpointed
+                inst = bmode.real_instrument()
+                run_ = lambda: PA.align_pin_axis(inst, progress=prog, should_stop=stop, **args)
+                with inst.plan("vbl_align_pin_axis"):
+                    res = _real_checkpointed(inst, "vbl_align_pin_axis", {"camera": args["cam"], "apply": args["apply"]}, run_, "pin-to-axis alignment") if args["apply"] else run_()
+            else:
+                inst = _locked_sim(session)
+                res = PA.align_pin_axis(inst, progress=prog, should_stop=stop, **args)
         except Exception as e:                              # e.g. no session; the page shows the reason
             res = {"ok": False, "converged": False, "stopped": False, "reason": f"{type(e).__name__}: {e}", "passes": [], "summary": f"{type(e).__name__}: {e}"}
         with _JOB_LOCK:
