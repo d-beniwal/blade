@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BLADE pending checks</title>
+<script>(function(){var t='auto';try{t=localStorage.getItem('blade.theme')||'auto'}catch(e){}var r=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t;document.documentElement.setAttribute('data-theme',r)})()</script>
+<style>
+:root,:root[data-theme=light]{color-scheme:light;--bg:#f4f5f8;--panel:#fff;--ink:#1b2330;--mute:#677386;--line:#dde2ea;--ok:#168a4a;--okbg:#e4f5ea;--bad:#c0352b;--warn:#a96a08;--warnbg:#fdf1dc;--acc:#2160c4;--accbg:#e6eefb;--agent:#6b3fa0;--mono:ui-monospace,Menlo,Consolas,monospace;--img:#000}
+:root[data-theme=dark]{color-scheme:dark;--bg:#11151b;--panel:#1a2029;--ink:#e5eaf1;--mute:#8d99aa;--line:#2b3441;--ok:#4cc380;--okbg:#17301f;--bad:#ff7064;--warn:#e3a549;--warnbg:#38290f;--acc:#6ea4ff;--accbg:#1a2a45;--agent:#b994f2}
+:root[data-theme=midnight]{color-scheme:dark;--bg:#0a1020;--panel:#101a33;--ink:#dce8ff;--mute:#8aa0c8;--line:#22335c;--ok:#5ee0a0;--okbg:#0f2f2a;--bad:#ff7a8a;--warn:#ffc15e;--warnbg:#3a2f12;--acc:#62b0ff;--accbg:#14325e;--agent:#c4a3ff}
+:root[data-theme=paper]{--bg:#efe6d2;--panel:#faf5e8;--ink:#3a3022;--mute:#7d6e58;--line:#dccfb2;--ok:#3b7d3a;--okbg:#e3efd6;--bad:#a8392b;--warn:#9a6200;--warnbg:#f4e4bd;--acc:#2b5b9a;--accbg:#dfe8f2;--agent:#6b3fa0}
+:root[data-theme=contrast]{--bg:#fff;--panel:#fff;--ink:#000;--mute:#2b2b2b;--line:#6b6b6b;--ok:#006400;--okbg:#d9f2d9;--bad:#b00000;--warn:#7a4b00;--warnbg:#ffe9b3;--acc:#0033cc;--accbg:#dbe5ff;--agent:#5a00a0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:12.5px/1.35 system-ui,sans-serif}a{color:var(--acc)}
+.wrap{max-width:1500px;margin:0 auto;padding:8px 10px;display:grid;gap:8px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 11px;min-width:0}
+h2{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute);margin:0 0 5px;font-weight:700}
+h3{margin:0;font-size:14.5px}
+.top{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;padding:6px 10px}.top h1{font-size:15px;margin:0 4px 0 0}.sp{flex:1}
+select,input,button{font:12px system-ui;padding:3px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.on{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+.pill{padding:1px 8px;border-radius:99px;border:1px solid var(--line);font:11px var(--mono);white-space:nowrap}
+.sim{background:var(--warnbg);color:var(--warn);border-color:transparent}
+.mute{color:var(--mute)}.mono{font-family:var(--mono)}
+.wrap{max-width:1100px}
+.grp{font:700 11px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--mute);margin:10px 0 2px}
+.it{display:grid;gap:5px}.it .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.it .hd b{font-size:13.5px}
+.why,.where{font-size:12px;color:var(--mute)}.where b{color:var(--ink)}
+.fld{display:grid;grid-template-columns:280px minmax(0,1fr);gap:6px;align-items:start}@media(max-width:800px){.fld{grid-template-columns:1fr}}
+.fld input,.fld select,.fld textarea{width:100%;font:12px var(--mono);padding:4px 7px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--ink)}
+.fld textarea{min-height:64px;resize:vertical}
+.s-open{color:var(--mute)}.s-answered{color:var(--acc);background:var(--accbg)}.s-resolved{color:var(--ok);background:var(--okbg)}.s-noted{color:var(--ok)}.s-needs-action{color:var(--bad)}
+.res{font-size:12px;padding:5px 8px;border-radius:6px;border:1px solid var(--line)}.res.bad{border-color:var(--bad);color:var(--bad)}.res.good{border-color:var(--ok)}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.err{color:var(--bad);font-size:12px}
+</style></head><body><div class="wrap">
+<div class="card top"><h1>Pending checks <span class="pill sim">TEMPORARY</span></h1><span id="cnt" class="mute"></span><span class="sp"></span>
+ <button id="prev" title="Show what applying the answered items would change, without changing anything">Preview apply</button>
+ <button id="exp" title="Download your answers as a file (to bring them to the machine where the records are updated)">Export answers</button>
+ <label class="pill" style="cursor:pointer">Import answers<input id="imp" type="file" accept=".json" style="display:none"></label></div>
+<div class="card"><div class="mute">Things to look at on the real beamline. Type what you see and press <b>Save</b>; nothing here touches the beamline. When you are done, tell the maintainer/agent: they run
+<span class="mono">blade pending apply</span>, which checks your values and updates BLADE's records (or tells you what still needs action). Answers are kept on this machine in <span class="mono" id="af"></span>.</div></div>
+<div id="out" class="card" hidden></div><div id="list"></div></div>
+<script>
+const H={'Content-Type':'application/json','X-Blade-Edit':'1'};const $=i=>document.getElementById(i);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(u,b){const r=await fetch(u,b===undefined?{cache:'no-store'}:{method:'POST',headers:H,body:JSON.stringify(b)});const j=await r.json();if(j.error)throw new Error(j.error);return j}
+function field(it,f,val){const id='f_'+it.id+'_'+f.key,v=val==null?'':val;let inp;
+ if(f.type==='textarea')inp=`<textarea id="${id}" placeholder="${esc(f.placeholder||'')}">${esc(v)}</textarea>`;
+ else if(f.type==='yesno'||f.type==='choice'){const o=f.options||['yes','no'];inp=`<select id="${id}"><option value="">-</option>${o.map(x=>`<option${x===v?' selected':''}>${esc(x)}</option>`).join('')}</select>`}
+ else inp=`<input id="${id}" ${f.type==='number'?'type="number" step="any"':''} value="${esc(v)}" placeholder="${esc(f.placeholder||'')}">`;
+ return `<div class="fld"><label for="${id}">${esc(f.label)}${f.required?' *':''}</label>${inp}</div>`}
+function card(it){const a=(it.answer||{}).values||{};const r=it.result;
+ return `<div class="card it" id="c_${it.id}"><div class="hd"><b>${esc(it.title)}</b><span class="st s-${it.status}">${it.status}</span><span class="sp"></span><span class="mono mute">${esc(it.id)}</span></div>
+ <div class="why">${esc(it.why)}</div><div class="where"><b>Where to look:</b> ${esc(it.where)}</div>
+ ${it.fields.map(f=>field(it,f,a[f.key])).join('')}
+ <div class="row"><button data-save="${it.id}" class="on">Save</button><span class="err" id="e_${it.id}"></span><span class="mute">${it.answer?'saved '+esc(it.answer.utc):''}</span></div>
+ ${r?`<div class="res ${r.status==='needs-action'?'bad':'good'}">${esc(r.message)}${(r.changes||[]).map(c=>'<div class="mono">'+esc(c)+'</div>').join('')}</div>`:''}</div>`}
+async function load(){const s=await api('/api/pending');$('af').textContent=s.answers_file;const c=s.counts;
+ $('cnt').textContent=Object.keys(c).map(k=>c[k]+' '+k).join(' · ');let g='',h='';
+ s.items.forEach(it=>{if(it.group!==g){g=it.group;h+=`<div class="grp">${esc(g)}</div>`}h+=card(it)});$('list').innerHTML=h;
+ document.querySelectorAll('[data-save]').forEach(b=>b.onclick=async()=>{const id=b.dataset.save,it=s.items.find(x=>x.id===id),v={};
+  it.fields.forEach(f=>{v[f.key]=$('f_'+id+'_'+f.key).value});$('e_'+id).textContent='';
+  try{await api('/api/pending/answer',{id,values:v});await load()}catch(e){$('e_'+id).textContent=e.message}})}
+$('prev').onclick=async()=>{try{const r=await api('/api/pending/preview',{});$('out').hidden=false;
+ $('out').innerHTML='<h2>Preview (nothing was changed)</h2>'+(r.results.length?r.results.map(x=>`<div class="res ${x.status==='needs-action'?'bad':'good'}"><b>${esc(x.id)}</b> - ${x.status}: ${esc(x.message)}${(x.changes||[]).map(c=>'<div class="mono">'+esc(c)+'</div>').join('')}</div>`).join(''):'<span class="mute">No answered item is waiting to be applied.</span>')}catch(e){$('out').hidden=false;$('out').textContent=e.message}};
+$('exp').onclick=async()=>{const j=await api('/api/pending/export');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j,null,1)],{type:'application/json'}));a.download='blade_pending_answers.json';a.click()};
+$('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const r=await api('/api/pending/import',JSON.parse(await f.text()));$('out').hidden=false;$('out').textContent='Imported '+r.imported+' answer(s)'+(r.refused.length?'; refused: '+r.refused.join('; '):'');await load()}catch(x){$('out').hidden=false;$('out').textContent=x.message}};
+load();
+</script></body></html>

@@ -61,6 +61,8 @@ and uses the activated env (or finds an env named `blade`, or `$BLADE_PYTHON`). 
 Where things are written: `~/.blade/` (device syncs, access ticks, history, checkpoints, audit log, locks; override with `$BLADE_HOME`; nothing here is shared between machines) and the runs folder
 `runs/<id>/` (override with `BLADE_RUNS`; location set by `knowledge.json` / `$BLADE_KNOWLEDGE`, see "Code vs knowledge" below).
 
+**Pending tab (temporary):** the list of things to check on the real beamline (preamp records, scaler channel names, undulator gap PV, motor limits, ...). Fill the form on the beamline (answers stay in `~/.blade/beamlines/<bl>/pending/`); *Export answers* to move them elsewhere. Then `blade pending apply --dry-run` shows what would change in the records and `blade pending apply` does it (`blade pending list|export|import F`). Remove the tab (`nav.TABS`) once everything is resolved.
+
 Other commands: `blade gui` (same as blade-gui), `blade mcp` (MCP server for agents; `--http` for streamable-http), `blade profiles`, `blade doctor`, `python tests/run_all.py` (47 tests, simulation only).
 
 ## The loop in practice

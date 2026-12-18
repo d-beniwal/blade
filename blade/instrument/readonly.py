@@ -31,6 +31,7 @@ READ_FIELDS = frozenset(
 # Explicit single names that are not <record>.<FIELD> (status PV, camera identity strings). Nothing else is allowed.
 EXPLICIT_PVS = frozenset([
     "S01ID-PSS:SES:BeamBlockingM",
+    "S01ID:DSID:GapM.VAL",                    # undulator measured gap (mpe_bluesky Undulator1IDRO.gap, read-only there too); only this exact name, no other .VAL
     "1idSP5:cam1:Model_RBV", "1idSP5:cam1:Manufacturer_RBV",
     "1idPG5:cam1:Model_RBV", "1idPG5:cam1:Manufacturer_RBV",
     "1idGH1:cam1:Model_RBV", "1idGH1:cam1:Manufacturer_RBV",

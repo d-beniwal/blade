@@ -1,0 +1,534 @@
+{
+ "schema": 1,
+ "note": "TEMPORARY list of checks to make on the real beamline (blade/pending.py, GUI tab Pending). Questions only: answers live in ~/.blade/beamlines/<bl>/pending/answers.json, results in field_notes.json.",
+ "items": [
+  {
+   "id": "icB3-preamp",
+   "title": "Which preamp record belongs to icB3?",
+   "group": "Ion chambers / scalers",
+   "why": "BLADE's twin (from the CS-Studio display) says 1id:A3; mpe_bluesky says 1id:A2 (mpe_bluesky reads IC3_B_CRL2's sensitivity from 1id:A2sens_*). Only the gain shown next to the chamber depends on it (no move does).",
+   "where": "CS-Studio B-hutch panel: open the icB3 SR570 preamp screen and read the record prefix (title bar / macro P= and A=), or caget the sensitivity PV and see which record answers.",
+   "fields": [
+    {
+     "key": "record",
+     "label": "Preamp record (e.g. 1id:A2)",
+     "type": "text",
+     "required": true,
+     "placeholder": "1id:A2"
+    }
+   ],
+   "apply": {
+    "handler": "ic_preamp",
+    "ic": "icB3"
+   }
+  },
+  {
+   "id": "icB2-preamp",
+   "title": "Which preamp record belongs to icB2?",
+   "group": "Ion chambers / scalers",
+   "why": "BLADE's twin (from the CS-Studio display) says 1id:A2; mpe_bluesky says unknown (mpe_bluesky defines only 1id:A1 and 1id:A2). Only the gain shown next to the chamber depends on it (no move does).",
+   "where": "CS-Studio B-hutch panel: open the icB2 SR570 preamp screen and read the record prefix (title bar / macro P= and A=), or caget the sensitivity PV and see which record answers.",
+   "fields": [
+    {
+     "key": "record",
+     "label": "Preamp record (e.g. 1id:A2)",
+     "type": "text",
+     "required": true,
+     "placeholder": "1id:A2"
+    }
+   ],
+   "apply": {
+    "handler": "ic_preamp",
+    "ic": "icB2"
+   }
+  },
+  {
+   "id": "scaler1-names",
+   "title": "Channel names of scaler 1id:S1:scaler1",
+   "group": "Ion chambers / scalers",
+   "why": "BLADE maps icB1..icB8 and icC1..icC4 to channel numbers taken from the displays; mpe_bluesky takes the names (IC1_B_HEM, IC3_B_CRL2, IC5_B_HRM2, IC8_B_Foiltr, IC5_C_Ctr_dba ...) from the scaler record at run time, so the numbers have no second source. Apply moves a chamber to the channel whose name matches.",
+   "where": "Scaler panel for 1id:S1:scaler1, or caget 1id:S1:scaler1.NM1 ... NM16. One line per channel: '<number> <name>'.",
+   "fields": [
+    {
+     "key": "names",
+     "label": "Channel number and name, one per line",
+     "type": "textarea",
+     "required": true,
+     "placeholder": "3 IC1_B_HEM\n4 IC2_B_...\n5 IC3_B_CRL2"
+    }
+   ],
+   "apply": {
+    "handler": "ic_channels",
+    "scaler": "1id:S1:scaler1"
+   }
+  },
+  {
+   "id": "scaler1E-names",
+   "title": "Channel names of scaler 1ide2:S1:scaler1 (hutch E)",
+   "group": "Ion chambers / scalers",
+   "why": "Same check for the E-hutch chambers (icE3, icE4, icE5, icE6, icE8).",
+   "where": "Scaler panel for 1ide2:S1:scaler1, or caget 1ide2:S1:scaler1.NM1 ... NM12.",
+   "fields": [
+    {
+     "key": "names",
+     "label": "Channel number and name, one per line",
+     "type": "textarea",
+     "required": true,
+     "placeholder": "5 IC3_E_..."
+    }
+   ],
+   "apply": {
+    "handler": "ic_channels",
+    "scaler": "1ide2:S1:scaler1"
+   }
+  },
+  {
+   "id": "scaler-autocount",
+   "title": "Are the scalers auto-counting? Count time?",
+   "group": "Ion chambers / scalers",
+   "why": "BLADE reads the scaler, it cannot start a count. A scan needs an auto-counting scaler; the scan waits at least 2.2 x the count time per point.",
+   "where": "Scaler panel: is it counting continuously (CNT/CONT = AutoCount)? Count time (TP).",
+   "fields": [
+    {
+     "key": "s1_auto",
+     "label": "1id:S1:scaler1 auto-counting?",
+     "type": "yesno",
+     "required": true
+    },
+    {
+     "key": "s1_time",
+     "label": "1id:S1:scaler1 count time (s)",
+     "type": "number"
+    },
+    {
+     "key": "e2_auto",
+     "label": "1ide2:S1:scaler1 auto-counting?",
+     "type": "yesno"
+    },
+    {
+     "key": "e2_time",
+     "label": "1ide2:S1:scaler1 count time (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact",
+    "no_is_problem": true,
+    "no_means": "the scaler must be set to auto-count before a real scan, or its detector values will be stale"
+   }
+  },
+  {
+   "id": "und-gap",
+   "title": "Undulator gap read-back PV",
+   "group": "Undulator / HEM",
+   "why": "mpe_bluesky reads the gap from S01ID:DSID:GapM.VAL (read-only). If it equals the gap shown on the panel, BLADE maps und.gap to it (read only; never commandable).",
+   "where": "caget S01ID:DSID:GapM.VAL, and the undulator gap shown in the ID control panel / panel header.",
+   "fields": [
+    {
+     "key": "pv_value",
+     "label": "caget S01ID:DSID:GapM.VAL (mm)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "panel_value",
+     "label": "Gap on the panel (mm)",
+     "type": "number",
+     "required": true
+    }
+   ],
+   "apply": {
+    "handler": "und_gap"
+   }
+  },
+  {
+   "id": "hem-axes",
+   "title": "What are the HEM motors m1, m4, m7, m8?",
+   "group": "Undulator / HEM",
+   "why": "The display widget names and the NeXus metadata map disagree about which of 1idHEM:m1/m4/m7/m8 is Th1, Th2, Chi2 and Z2 (m8 reads 412-748 mm in the logs, so probably Z2). BLADE never moves them; this settles the twin's roles.",
+   "where": "caget 1idHEM:m1.DESC, m4.DESC, m7.DESC, m8.DESC (and the RBV values).",
+   "fields": [
+    {
+     "key": "m1",
+     "label": "1idHEM:m1 DESC / RBV",
+     "type": "text"
+    },
+    {
+     "key": "m4",
+     "label": "1idHEM:m4 DESC / RBV",
+     "type": "text"
+    },
+    {
+     "key": "m7",
+     "label": "1idHEM:m7 DESC / RBV",
+     "type": "text"
+    },
+    {
+     "key": "m8",
+     "label": "1idHEM:m8 DESC / RBV",
+     "type": "text"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact"
+   }
+  },
+  {
+   "id": "hem-offsets",
+   "title": "Where are the Th1/Th2 offsets in 1id:userTran3?",
+   "group": "Undulator / HEM",
+   "why": "The HEM Th1 and Th2 offsets are numbers inside the calc-expression strings of the transform record, not PVs. To read them BLADE must know which expression holds each.",
+   "where": "caget 1id:userTran3.CLCA ... CLCP (and .OUTx, .DESC): copy the expressions that contain the Th1 and Th2 formulas (they contain the offset number).",
+   "fields": [
+    {
+     "key": "th1_expr",
+     "label": "Th1 expression (field and text, e.g. CLCB: 1.0001973*...+0.4863)",
+     "type": "textarea"
+    },
+    {
+     "key": "th2_expr",
+     "label": "Th2 expression (field and text)",
+     "type": "textarea"
+    },
+    {
+     "key": "th1_offset",
+     "label": "Th1 offset now (deg)",
+     "type": "number"
+    },
+    {
+     "key": "th2_offset",
+     "label": "Th2 offset now (deg)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact"
+   }
+  },
+  {
+   "id": "aero-frame",
+   "title": "Real positions with the pin on the beam",
+   "group": "Stage frame",
+   "why": "find pin / centre pin / align pin axis use SIMULATOR positions as priors (aero X 0.0, parked at +6 mm, samE.y swept over the simulator range). The real user-coordinate frame is not reconciled with them. With the pin centred in the beam, the real numbers let that be fixed.",
+   "where": "Stage panel (user coordinates, not dial): with the pin axis on the beam centre and the tip in the lit window, read samE.aerox and samE.y; the chuck-shadow y if you know it.",
+   "fields": [
+    {
+     "key": "aerox",
+     "label": "samE.aerox with the pin on the beam (mm)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "y_tip",
+     "label": "samE.y with the tip in the window (mm)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "y_chuck",
+     "label": "samE.y where the chuck first shadows the window (mm)",
+     "type": "number"
+    },
+    {
+     "key": "note",
+     "label": "Notes",
+     "type": "textarea"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact"
+   }
+  },
+  {
+   "id": "motor-samE.ry",
+   "title": "Motor record facts: samE.ry (1ide:m9)",
+   "group": "Station motors",
+   "why": "BLADE refuses a motor whose soft limits are not set or whose speed is 0, and needs the unit to be deg. Check before the first move.",
+   "where": "caget 1ide:m9.EGU .LLM .HLM .VELO .ACCL (motor panel: units, low/high limit, speed, acceleration).",
+   "fields": [
+    {
+     "key": "egu",
+     "label": "EGU (units)",
+     "type": "text",
+     "required": true,
+     "placeholder": "deg"
+    },
+    {
+     "key": "llm",
+     "label": "Low soft limit LLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "hlm",
+     "label": "High soft limit HLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "velo",
+     "label": "Speed VELO (units/s)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "accl",
+     "label": "Acceleration time ACCL (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "motor_facts",
+    "control": "samE.ry",
+    "record": "1ide:m9",
+    "unit": "deg"
+   }
+  },
+  {
+   "id": "motor-samE.x",
+   "title": "Motor record facts: samE.x (1ide1:m34)",
+   "group": "Station motors",
+   "why": "BLADE refuses a motor whose soft limits are not set or whose speed is 0, and needs the unit to be mm. Check before the first move.",
+   "where": "caget 1ide1:m34.EGU .LLM .HLM .VELO .ACCL (motor panel: units, low/high limit, speed, acceleration).",
+   "fields": [
+    {
+     "key": "egu",
+     "label": "EGU (units)",
+     "type": "text",
+     "required": true,
+     "placeholder": "mm"
+    },
+    {
+     "key": "llm",
+     "label": "Low soft limit LLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "hlm",
+     "label": "High soft limit HLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "velo",
+     "label": "Speed VELO (units/s)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "accl",
+     "label": "Acceleration time ACCL (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "motor_facts",
+    "control": "samE.x",
+    "record": "1ide1:m34",
+    "unit": "mm"
+   }
+  },
+  {
+   "id": "motor-samE.y",
+   "title": "Motor record facts: samE.y (1ide1:m35)",
+   "group": "Station motors",
+   "why": "BLADE refuses a motor whose soft limits are not set or whose speed is 0, and needs the unit to be mm. Check before the first move.",
+   "where": "caget 1ide1:m35.EGU .LLM .HLM .VELO .ACCL (motor panel: units, low/high limit, speed, acceleration).",
+   "fields": [
+    {
+     "key": "egu",
+     "label": "EGU (units)",
+     "type": "text",
+     "required": true,
+     "placeholder": "mm"
+    },
+    {
+     "key": "llm",
+     "label": "Low soft limit LLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "hlm",
+     "label": "High soft limit HLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "velo",
+     "label": "Speed VELO (units/s)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "accl",
+     "label": "Acceleration time ACCL (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "motor_facts",
+    "control": "samE.y",
+    "record": "1ide1:m35",
+    "unit": "mm"
+   }
+  },
+  {
+   "id": "motor-samE.z",
+   "title": "Motor record facts: samE.z (1ide1:m36)",
+   "group": "Station motors",
+   "why": "BLADE refuses a motor whose soft limits are not set or whose speed is 0, and needs the unit to be mm. Check before the first move.",
+   "where": "caget 1ide1:m36.EGU .LLM .HLM .VELO .ACCL (motor panel: units, low/high limit, speed, acceleration).",
+   "fields": [
+    {
+     "key": "egu",
+     "label": "EGU (units)",
+     "type": "text",
+     "required": true,
+     "placeholder": "mm"
+    },
+    {
+     "key": "llm",
+     "label": "Low soft limit LLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "hlm",
+     "label": "High soft limit HLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "velo",
+     "label": "Speed VELO (units/s)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "accl",
+     "label": "Acceleration time ACCL (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "motor_facts",
+    "control": "samE.z",
+    "record": "1ide1:m36",
+    "unit": "mm"
+   }
+  },
+  {
+   "id": "motor-samE.aerox",
+   "title": "Motor record facts: samE.aerox (1ide1:m101)",
+   "group": "Station motors",
+   "why": "BLADE refuses a motor whose soft limits are not set or whose speed is 0, and needs the unit to be mm. Check before the first move.",
+   "where": "caget 1ide1:m101.EGU .LLM .HLM .VELO .ACCL (motor panel: units, low/high limit, speed, acceleration).",
+   "fields": [
+    {
+     "key": "egu",
+     "label": "EGU (units)",
+     "type": "text",
+     "required": true,
+     "placeholder": "mm"
+    },
+    {
+     "key": "llm",
+     "label": "Low soft limit LLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "hlm",
+     "label": "High soft limit HLM",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "velo",
+     "label": "Speed VELO (units/s)",
+     "type": "number",
+     "required": true
+    },
+    {
+     "key": "accl",
+     "label": "Acceleration time ACCL (s)",
+     "type": "number"
+    }
+   ],
+   "apply": {
+    "handler": "motor_facts",
+    "control": "samE.aerox",
+    "record": "1ide1:m101",
+    "unit": "mm"
+   }
+  },
+  {
+   "id": "camera-pva",
+   "title": "Are the cameras' PVA image channels served?",
+   "group": "Cameras",
+   "why": "The pin tools read frames over PVA from <prefix>Pva1:Image of the camera that is ALREADY acquiring. If the plugin has another name BLADE gets no frames.",
+   "where": "pvget 1idGH1:Pva1:Image (and 1idPG1:, 1idSP5:, QIMAGE2:) while the camera is acquiring - does it return an image?",
+   "fields": [
+    {
+     "key": "gh1",
+     "label": "1idGH1:Pva1:Image served?",
+     "type": "yesno"
+    },
+    {
+     "key": "pg1",
+     "label": "1idPG1:Pva1:Image served?",
+     "type": "yesno"
+    },
+    {
+     "key": "pg5",
+     "label": "1idSP5:Pva1:Image served?",
+     "type": "yesno"
+    },
+    {
+     "key": "retiga2",
+     "label": "QIMAGE2:Pva1:Image served?",
+     "type": "yesno"
+    },
+    {
+     "key": "note",
+     "label": "If another name, which?",
+     "type": "text"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact",
+    "no_is_problem": true,
+    "no_means": "that camera's PVA plugin name differs; profiles/s1id camera_pva_suffix must be corrected"
+   }
+  },
+  {
+   "id": "icC5",
+   "title": "Ion chamber IC5_C (IC5_C_Ctr_dba)",
+   "group": "Ion chambers / scalers",
+   "why": "mpe_bluesky uses a scaler channel named IC5_C_Ctr_dba that BLADE's table lacks (it has icC1..icC4 only).",
+   "where": "Scaler panel 1id:S1:scaler1: which channel holds IC5_C_Ctr_dba and which preamp record feeds it?",
+   "fields": [
+    {
+     "key": "channel",
+     "label": "Channel number",
+     "type": "number"
+    },
+    {
+     "key": "preamp",
+     "label": "Preamp record",
+     "type": "text"
+    },
+    {
+     "key": "note",
+     "label": "Notes",
+     "type": "textarea"
+    }
+   ],
+   "apply": {
+    "handler": "record_fact"
+   }
+  }
+ ]
+}

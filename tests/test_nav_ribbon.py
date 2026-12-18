@@ -22,7 +22,7 @@ def ok(msg):
 labels = [t[2] for t in nav.TABS]
 assert labels[:4] == ["Virtual Beamline", "Devices", "Physics", "Knowledge Base"], labels
 paths = {t[0]: t[1] for t in nav.TABS}
-assert paths == {"vbl": "/vbl", "loop": "/devices", "physics": "/physics", "kb": "/kb", "twin": "/twin"}, paths
+assert paths == {"vbl": "/vbl", "loop": "/devices", "physics": "/physics", "kb": "/kb", "twin": "/twin", "pending": "/pending"}, paths
 ok("tabs: " + ", ".join(labels))
 
 # every page: exactly one ribbon with all tabs, the right one current, theme variables used, body offset present

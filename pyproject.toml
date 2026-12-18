@@ -24,4 +24,4 @@ blade-gui = "blade.cli:gui_main"   # start the GUI and open it in the browser
 include = ["blade*"]
 
 [tool.setuptools.package-data]
-blade = ["twin.html", "vbl.html", "kb.html", "physics.html", "loop.html"]
+blade = ["twin.html", "vbl.html", "kb.html", "physics.html", "loop.html", "pending.html"]

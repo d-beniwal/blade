@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 from . import paths as _paths
 from . import config as cfg
 from . import twin_api, edit_api, kb_curate
-from . import vbl_api, loop_api, devices, access, real_support, history, checkpoints, mode as bmode, beamline as bbl
+from . import vbl_api, loop_api, devices, access, real_support, history, checkpoints, pending, mode as bmode, beamline as bbl
 from . import kb_api, nav
 from .vbl import physics_doc
 
@@ -40,7 +40,7 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
-        page = {"/": ("vbl.html", "vbl"), "/vbl": ("vbl.html", "vbl"), "/twin": ("twin.html", "twin"), "/kb": ("kb.html", "kb"), "/physics": ("physics.html", "physics"), "/loop": ("loop.html", "loop"), "/devices": ("loop.html", "loop")}.get(u.path)
+        page = {"/": ("vbl.html", "vbl"), "/vbl": ("vbl.html", "vbl"), "/twin": ("twin.html", "twin"), "/kb": ("kb.html", "kb"), "/physics": ("physics.html", "physics"), "/loop": ("loop.html", "loop"), "/pending": ("pending.html", "pending"), "/devices": ("loop.html", "loop")}.get(u.path)
         if page:                                       # every page gets the left navigation ribbon (blade/nav.py); pages carry no links to each other
             return self._send(nav.inject((Path(__file__).parent / page[0]).read_text(), page[1], {"mode": bmode.current(), "beamline": bbl.status()}), "text/html; charset=utf-8")
         if u.path == "/api/vbl/physics":
@@ -73,6 +73,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send({"error": str(ex)}, code=409)
         if u.path == "/api/devices/history":
             return self._send({"device": q.get("id", ""), "changes": history.series(q.get("id", ""), limit=int(q.get("limit", 20)), bl=bbl.twin())})
+        if u.path == "/api/pending":
+            return self._send(pending.state(bbl.twin()))
+        if u.path == "/api/pending/export":
+            return self._send(pending.export(bbl.twin()))
         if u.path == "/api/devices/state":
             return self._send(devices.state(snapshot=q.get("snapshot") or None))
         if u.path == "/api/devices/snapshot":         # the stored snapshot, complete (metadata included), for download
@@ -169,6 +173,21 @@ class H(BaseHTTPRequestHandler):
                     edit_api.check_request(self.headers)
                 except edit_api.EditError as e:
                     return self._send({"error": str(e)}, code=403)
+            if u.path.startswith("/api/pending/"):                      # the temporary Pending page: answers are typed by a person (local + header); nothing here can reach the beamline
+                try:
+                    edit_api.check_request(self.headers)
+                    bl = bbl.twin()
+                    if u.path == "/api/pending/answer":
+                        return self._send(pending.answer(str(body.get("id", "")), body.get("values") or {}, bl))
+                    if u.path == "/api/pending/import":
+                        return self._send(pending.import_answers(body, bl))
+                    if u.path == "/api/pending/preview":
+                        return self._send({"results": pending.apply(bl, dry_run=True)})
+                except edit_api.EditError as e:
+                    return self._send({"error": str(e)}, code=403)
+                except ValueError as e:
+                    return self._send({"error": str(e)}, code=400)
+                return self._send({"error": "unknown pending endpoint"}, code=404)
                 return self._send(bmode.emergency_stop("GUI STOP button"))
             if u.path in ("/api/mode/preflight", "/api/mode/set"):       # same local-only + header guard as the editors: a page on another site must not be able to arm the beamline
                 try:

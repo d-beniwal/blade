@@ -24,6 +24,8 @@ TABS = [
      {"sim": "offline reference", "real": "offline reference"}),
     ("twin", "/twin", "Beamline Twin", '<rect x="3" y="4" width="7" height="5" rx="1"/><rect x="14" y="15" width="7" height="5" rx="1"/><path d="M6.5 9v3h11v3"/>',
      {"sim": "offline reference", "real": "offline reference"}),
+    ("pending", "/pending", "Pending (temp)", '<path d="M12 3a9 9 0 100 18 9 9 0 000-18z"/><path d="M12 7v5l3 2"/>',
+     {"sim": "checks to make at the beamline", "real": "checks to make at the beamline"}),
 ]
 WIDTH = 196
 
