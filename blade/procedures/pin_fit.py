@@ -9,7 +9,7 @@ Recognition is `pinregion.measure_frame` (pin region first, geometry measured in
 samE.y moves it vertically) with the static image-shift signs of `sim.json stage_E` (`col_per_base`, `row_per_y`: mm of image shift per mm of motor). On an instrument that cannot be written
 (the real beamline) `set` raises ReadOnlyError, so there it can only be used with `apply=False`, which reports the moves it WOULD make (a proposal)."""
 import numpy as np
-from ._util import accepts_world
+from ._util import accepts_world, working_range, REAL_HALF_RANGE_MM
 from ..pinregion import measure_frame, find_pin_region_final, pin_geometry as region_geometry, pin_like
 
 TOP_FRAC = 0.2           # the tip goes this fraction of the footprint height below its top edge (same convention as `pinregion.measure`)
@@ -38,8 +38,8 @@ def fit_pin_in_view(inst, cam="gh1", apply=True, max_iter=4):
     sE = inst.sim["stage_E"]
     kx, ky = float(sE["col_per_base"]), float(sE["row_per_y"])
     p_mm = inst.cams[cam]["pixel_um"] * 1e-3                      # full-resolution frames: bin 1
-    lo_x, hi_x = inst.spec("samE.aerox")[:2]
-    lo_y, hi_y = inst.spec("samE.y")[:2]
+    lo_x, hi_x = working_range(inst, "samE.aerox")
+    lo_y, hi_y = working_range(inst, "samE.y", 12.0)
     log, frames, moved = [], 0, False
     for it in range(max_iter if apply else 1):
         m = measure_frame(inst.frame(cam, bin_=1).astype(float), inst.ctl("samE.ry"))

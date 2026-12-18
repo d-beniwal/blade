@@ -19,3 +19,20 @@ def accepts_world(fn):
     def wrapper(inst, *a, **k):
         return fn(as_instrument(inst), *a, **k)
     return wrapper
+
+
+REAL_HALF_RANGE_MM = 8.0
+
+
+def on_real_beamline(inst):
+    """True for the real-beamline instrument (so procedures can use bounded windows around the current position instead of simulator-absolute ranges)."""
+    return getattr(inst, "name", "") == "epics"
+
+
+def working_range(inst, name, half=REAL_HALF_RANGE_MM):
+    """(lo, hi) a procedure may move `name` within. SIMULATOR: the control's range. REAL BEAMLINE: the simulator's absolute range says nothing about the real user-coordinate frame (the user
+    values are re-zeroed each cycle), so it is +-`half` around where the stage is now; the record's own soft limits are enforced on every move anyway."""
+    if on_real_beamline(inst):
+        c = float(inst.ctl(name))
+        return c - half, c + half
+    return tuple(inst.spec(name)[:2])

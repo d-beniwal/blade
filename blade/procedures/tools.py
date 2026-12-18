@@ -266,11 +266,14 @@ def vbl_pin_plan(camera: str = "gh1", session: str = "default") -> dict:
 
 
 @tool("vbl", needs_run=False, moves=True)
-def vbl_find_pin(camera: str = "gh1", session: str = "default") -> dict:
+def vbl_find_pin(camera: str = "gh1", aerox_centre: float | None = None, y_from: float | None = None, y_to: float | None = None, session: str = "default") -> dict:
     """Search for the pin (the simulator, or the real stage in REAL BEAMLINE mode - then it MOVES samE.y / samE.aerox): clear-beam reference, raise samE.y until something shadows the window, scan aero X (the middle of the shadowed interval is the pin axis -
-    works for tip, shaft or the ~7 mm wide brass chuck), then lower samE.y by at most the pin protrusion until a narrow tip sits inside the window. Needs the beam on the camera."""
+    works for tip, shaft or the ~7 mm wide brass chuck), then lower samE.y by at most the pin protrusion until a narrow tip sits inside the window. Needs the beam on the camera.
+    REAL BEAMLINE: the search is built around where the stage was left (the simulator's absolute positions are not valid there): aero X centre = the current aero X unless `aerox_centre` is given,
+    samE.y from `y_from` (default 8 mm below the current y) to `y_to` (default 22 mm above it), in small moves. Put the stage so the pin is below the beam and within that window; if the window is
+    already shadowed at its bottom the search stops and says so. Checkpoints before/after are returned."""
     w = _inst(session)
-    return _done(w, session, _real_checkpointed(w, "vbl_find_pin", {"camera": camera}, lambda: PF.find_pin(w, camera), "pin search"))
+    return _done(w, session, _real_checkpointed(w, "vbl_find_pin", {"camera": camera, "aerox_centre": aerox_centre, "y_from": y_from, "y_to": y_to}, lambda: PF.find_pin(w, camera, aerox_centre=aerox_centre, y_from=y_from, y_to=y_to), "pin search"))
 
 
 @tool("vbl", needs_run=False)

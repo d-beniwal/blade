@@ -18,10 +18,12 @@ budget; `find_pin` executes the search and needs a writable instrument (the simu
 import math
 import numpy as np
 from scipy import ndimage
-from ._util import accepts_world
+from ._util import accepts_world, working_range, on_real_beamline, REAL_HALF_RANGE_MM
 from ..physics import pin_mount
 
 BIN = 4
+REAL_DOWN_MM = 8.0       # REAL BEAMLINE: the search window starts this far BELOW where the person left samE.y (<= the 10 mm per-command travel limit) ...
+REAL_UP_MM = 22.0        # ... and ends this far above it (the simulator's absolute y range and aero X prior are not valid in the real user-coordinate frame)
 THR_FRAC = 0.02
 LIT_FRAC = 0.15
 
@@ -122,7 +124,7 @@ def _is_tip(L, r):
     return bool(r["top_width"] < 0.5 * L.core_w and inside_x and top_margin >= 0.1 and r["f"] < 0.5 and r["lit_above"] > 0.8)
 
 
-def _tip_raster(inst, L, p, pri, y0, x0, x_lim, y_lim, log, budget=250):
+def _tip_raster(inst, L, p, pri, y0, x0, x_lim, y_lim, log, budget=250, serpentine=False):
     """Bare-tip search for when the chuck trick has nothing to work with: rings of samE.y around the starting y (nearest first), at each y the aero X values within the prior
     half width of the prior centre AND of the starting aero X (nearest to the start first). Steps are half the window so the tip cannot slip between looks.
     Leaves the stage at the first position that shows a whole tip; returns (y, aerox) or None."""
@@ -134,10 +136,12 @@ def _tip_raster(inst, L, p, pri, y0, x0, x_lim, y_lim, log, budget=250):
     n_ring = int(math.ceil(max(y0 - y_lim[0], y_lim[1] - y0) / sy)) + 1
     ys = [y0] + [y for k in range(1, n_ring + 1) for y in (y0 + k * sy, y0 - k * sy)]
     ys = [y for y in ys if y_lim[0] <= y <= y_lim[1]]
+    if serpentine:                      # REAL stage: rows bottom to top, aero X sweeping back and forth, so no command jumps across the window (nearest-first rings would)
+        ys, xs = sorted(ys), sorted(xs)
     n0 = L.frames
-    for y in ys:
+    for i, y in enumerate(ys):
         inst.set("samE.y", float(y))
-        for x in xs:
+        for x in (xs if not serpentine or i % 2 == 0 else xs[::-1]):
             inst.set("samE.aerox", float(x))
             r = L.shot()
             if _is_tip(L, r):
@@ -175,20 +179,46 @@ def _polish(inst, L, p, sE, ref, x_lim, log):
 
 
 @accepts_world
-def find_pin(inst, cam="gh1", max_frames=120):
-    """Execute the search (writable instrument only). Returns {found, controls: {samE.y, samE.aerox}, tip_px, frames, log}. Leaves the stage at the best position."""
+def find_pin(inst, cam="gh1", max_frames=120, aerox_centre=None, y_from=None, y_to=None):
+    """Execute the search (writable instrument only). Returns {found, controls: {samE.y, samE.aerox}, tip_px, frames, log}. Leaves the stage at the best position.
+    SIMULATOR: searches the whole samE.y range around the logs' aero X prior. REAL BEAMLINE: those are simulator coordinates, so the search is built around where the person left the
+    stage: aero X centre = the current aero X (or `aerox_centre`), samE.y from `y_from` (default 8 mm below the current y) to `y_to` (default 22 mm above it), every move small."""
     sE, pri, M, p = _geom(inst, cam)
     log = []
+    real = on_real_beamline(inst)
     bg = float(inst.sim["cameras"][cam]["bg"])
     xs_lo, xs_hi = inst.spec("samE.aerox")[:2]
     yl, yh = inst.spec("samE.y")[:2]
-    x0 = float(np.clip(pri["aerox_prior_mm"], xs_lo, xs_hi))
-    park = sE["pin"]["park_aerox_mm"]
     y_start, x_start = float(inst.ctl("samE.y")), float(inst.ctl("samE.aerox"))      # where the user left the stage: the fallback raster starts here
+    if real:
+        x0 = float(aerox_centre) if aerox_centre is not None else x_start
+        yl = max(yl, float(y_from) if y_from is not None else y_start - REAL_DOWN_MM)
+        yh = min(yh, float(y_to) if y_to is not None else y_start + REAL_UP_MM)
+        pri = {**pri, "aerox_prior_mm": x0}
+        xs_lo, xs_hi = min(x_start, x0) - REAL_HALF_RANGE_MM, max(x_start, x0) + REAL_HALF_RANGE_MM
+        log.append({"step": "real search window", "samE.y": [round(yl, 3), round(yh, 3)], "aero X centre": round(x0, 3),
+                    "note": "built around the current stage position (simulator absolute priors are not valid in the real frame)"})
+        if not yl < yh:
+            return {"found": False, "reason": f"empty samE.y search window [{yl}, {yh}]", "frames": 0, "log": log}
+    else:
+        x0 = float(np.clip(pri["aerox_prior_mm"], xs_lo, xs_hi))
+    park = sE["pin"]["park_aerox_mm"]
     # 1. clear-beam reference
-    inst.set("samE.aerox", float(np.clip(x0 + park, xs_lo, xs_hi)))
+    if real:                                                  # park to the side that is inside the motor's soft limits (the record refuses the other)
+        from ..instrument.hardware import MoveRefused
+        try:
+            inst.set("samE.aerox", float(x0 + park))
+        except MoveRefused:
+            inst.set("samE.aerox", float(x0 - park))
+    else:
+        inst.set("samE.aerox", float(np.clip(x0 + park, xs_lo, xs_hi)))
     ref = inst.frame(cam, bin_=BIN).astype(np.float32)
     inst.set("samE.aerox", x0)
+    if real:                                                  # the real camera's dark level: measured, not the simulator's constant (kept if the frame has no dark area)
+        dark = float(np.percentile(ref, 1))
+        if dark < 0.5 * float(np.percentile(ref, 99.5)):
+            log.append({"step": "dark level", "profile_bg": round(bg, 1), "measured_bg": round(dark, 1)})
+            bg = dark
     if float(np.percentile(ref, 99.5)) - bg < 0.05 * max(bg, 1.0):
         return {"found": False, "reason": "no beam on the camera in the reference frame (find the beam first)", "frames": 1, "log": log}
     L = _Look(inst, cam, ref, bg)
@@ -203,6 +233,9 @@ def find_pin(inst, cam="gh1", max_frames=120):
     for y in list(np.arange(yl, yh, step_c)) + [yh]:                     # always include the top of the travel
         inst.set("samE.y", float(y))
         r = L.shot()
+        if r["f"] > THR_FRAC and real and y == yl:                          # the window is already shadowed at the bottom of the real search window: the first-shadow logic would be wrong
+            inst.set("samE.y", float(y_start))
+            return {"found": False, "reason": f"something already shadows the beam window at samE.y = {yl:.2f} (8 mm below where the stage was left): lower samE.y by hand until the beam is clear, then search again", "frames": L.frames, "log": log}
         if r["f"] > THR_FRAC:
             hit = (float(y), r)
             break
@@ -211,7 +244,7 @@ def find_pin(inst, cam="gh1", max_frames=120):
     if hit is None:
         # No chuck seen at the prior aero X (the chuck is out of reach above y_max - protrusion, or the axis is farther than chuck radius + window from the prior):
         # fall back to a bare-tip raster that starts at the position the stage was left in and spreads outwards.
-        tip = _tip_raster(inst, L, p, pri, y_start, x_start, (xs_lo, xs_hi), (yl, yh), log)
+        tip = _tip_raster(inst, L, p, pri, y_start, x_start, (xs_lo, xs_hi), (yl, yh), log, serpentine=real)
         if tip is None:
             return {"found": False, "reason": "no chuck shadow over the whole samE.y range at the prior aero X, and the tip raster (around the starting position, aero X prior +- half width) saw no tip",
                     "frames": L.frames, "log": log}

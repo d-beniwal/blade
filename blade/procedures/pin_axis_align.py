@@ -26,7 +26,7 @@ import numpy as np
 from .. import config as cfg
 from ..pinregion import measure_frame, fit_axis
 from ..analysis.beam import analyze_frame, beam_center
-from ._util import accepts_world
+from ._util import accepts_world, working_range, REAL_HALF_RANGE_MM
 
 MIN_MOVE_MM = 0.0002
 MIN_REACH_DEG = 0.1             # a pin that leaves the field of view before this angle on either side (>= ~10 mm off the axis) cannot be measured at all: the run stops (nothing is guessed)
@@ -281,7 +281,8 @@ def _centre_axis_on_beam(run, out, tol_px):
         rec["reason"] = f"the pin is not in view at omega = 0 ({m['view']['state']})"
         return rec
     b = m["beam"]
-    x_start, lo, hi = run.pos("x"), *run.inst.spec(run.names["x"])[:2]
+    x_start = run.pos("x")
+    lo, hi = working_range(run.inst, run.names["x"])
     col = float(m["pin_col"])
     # (1) park the pin sideways, to the nearer outside of the lit window, with a margin for the pin's width and the dim halo
     margin = 0.25 * b["width"] + 150.0
