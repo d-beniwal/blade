@@ -71,7 +71,7 @@ html[data-real] .main>.col:first-child>.card:not(#camcard){opacity:.5;pointer-ev
  <label class="mute">scenario <select id="scenario"></select></label><label class="mute">seed <input id="seed" type="number" value="0" style="width:64px"></label><button id="reset" class="pri">reset session</button>
  <label class="mute"><input type="checkbox" id="reveal"> show answers (truth)</label>
  <label class="mute">theme <select id="theme"></select></label></div>
-<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on. The <b>camera view is the real live camera</b> (read-only stream; the ion chambers and the pin-alignment panel still show the SIMULATOR and are locked). The <b>control panels on the right</b> (stage, slits, lenses, camera stages) now move the REAL devices and show their REAL readbacks (green frame = ticked on the <a href="/devices" style="color:#fff;text-decoration:underline">Devices page</a>; faded = read-only or not ticked); every move updates the Devices page. The <b>Operator actions</b> card acts on the REAL devices: a <span style="background:#fff;color:var(--bad);border-radius:4px;padding:0 5px">red</span> button cannot run on the real beamline (click it to see why); the device scan and find pin / centre pin run for real, are checked before the first move, and save a checkpoint before and after (restore from the Devices page).</div>
+<div class="real-only banner" style="background:var(--bad);color:#fff;border-radius:6px;padding:6px 10px;margin:6px 0;font-weight:600">REAL BEAMLINE mode is on. The <b>camera view is the real live camera</b> (read-only stream; the ion chambers still show the SIMULATOR and are locked; the pin-alignment panel button runs the REAL tool, with a confirmation, no live plot). The <b>control panels on the right</b> (stage, slits, lenses, camera stages) now move the REAL devices and show their REAL readbacks (green frame = ticked on the <a href="/devices" style="color:#fff;text-decoration:underline">Devices page</a>; faded = read-only or not ticked); every move updates the Devices page. The <b>Operator actions</b> card acts on the REAL devices: a <span style="background:#fff;color:var(--bad);border-radius:4px;padding:0 5px">red</span> button cannot run on the real beamline (click it to see why); the device scan and find pin / centre pin run for real, are checked before the first move, and save a checkpoint before and after (restore from the Devices page).</div>
 
 <div class="card" id="rcbar"><span class="mono" id="rcmsg">REAL controls: reading the devices...</span> <button id="rcread" title="read every commandable motor now (GET only) and update the Devices page">read real values now</button> <a href="/devices">open Devices page</a></div>
 <div class="card" id="actcard"><h2>Operator actions (scans &amp; procedures) <span class="mute" style="text-transform:none;letter-spacing:0">- hover a button for what it does</span></h2>
@@ -462,13 +462,21 @@ async function paPoll(){try{const r=await api('/api/vbl/pinalign?since='+PA.n);
   $('pa_go').disabled=$('pa_quick').disabled=r.running;$('pa_stop').disabled=!r.running;
   if(was&&!r.running){PA.doneAt=Date.now();clearInterval(PA.timer);PA.timer=null;refresh(true)}
   paRender();drawOverlay();if(r.running&&$('live').checked)loadFrame()}catch(e){$('pa_status').innerHTML=`<span class="bad">${paE(e.message)}</span>`}}
-async function paStart(){try{$('live').checked=true;const r=await api('/api/vbl/pinalign/start',{camera:$('cam').value,tol_um:+$('pa_tol').value||2,pace_s:+$('pa_pace').value,centre_axis:$('pa_base').checked});
+async function paStartReal(){const st=$('pa_status');
+ if(!confirm('REAL BEAMLINE: this MOVES the real stage (omega, samE.x, samE.z'+($('pa_base').checked?', aerox':'')+'). The pin must be whole in view at omega = 0. Continue? (red STOP in the ribbon aborts.)'))return;
+ $('pa_go').disabled=$('pa_quick').disabled=true;$('pa_stop').disabled=false;
+ st.innerHTML='<span style="color:var(--warn,#ff9f0a)">running on the REAL stage ... no live plot in REAL mode; the result appears here when it ends. Red STOP in the ribbon aborts.</span>';
+ try{const r=await api('/api/vbl/tool',{name:'vbl_align_pin_axis',args:{camera:$('cam').value,tol_um:+$('pa_tol').value||2,centre_axis:$('pa_base').checked}});
+  st.innerHTML=`<span class="${r.ok&&r.converged?'ok':'bad'}">${paE(r.summary||r.reason||(r.converged?'converged':'finished, not converged'))}</span>`;show(r,'align pin to rotation axis (REAL)')}
+ catch(e){st.innerHTML=`<span class="bad">${paE(e.message)}</span>`}
+ $('pa_go').disabled=$('pa_quick').disabled=false;$('pa_stop').disabled=true;refresh(true)}
+async function paStart(){if(isReal())return paStartReal();try{$('live').checked=true;const r=await api('/api/vbl/pinalign/start',{camera:$('cam').value,tol_um:+$('pa_tol').value||2,pace_s:+$('pa_pace').value,centre_axis:$('pa_base').checked});
   if(!r.started){$('pa_status').innerHTML=`<span class="bad">${paE(r.reason)}</span>`;return}
   PA.id=r.id;PA.ev=[];PA.n=0;PA.result=null;PA.last=null;PA.running=true;$('pa_go').disabled=$('pa_quick').disabled=true;$('pa_stop').disabled=false;
   $('pinalign').scrollIntoView({behavior:'smooth',block:'nearest'});if(!PA.timer)PA.timer=setInterval(paPoll,600);paPoll()}
  catch(e){$('pa_status').innerHTML=`<span class="bad">${paE(e.message)}</span>`}}
 $('pa_go').onclick=$('pa_quick').onclick=paStart;
-$('pa_stop').onclick=async()=>{$('pa_stop').disabled=true;try{await api('/api/vbl/pinalign/stop',{})}catch(e){}};
+$('pa_stop').onclick=async()=>{$('pa_stop').disabled=true;try{await api(isReal()?'/api/mode/stop':'/api/vbl/pinalign/stop',{})}catch(e){}};
 paPoll().then(()=>{if(PA.running&&!PA.timer)PA.timer=setInterval(paPoll,600);if(location.hash==='#pinalign')$('pinalign').scrollIntoView({block:'start'})});
 refresh(true);setInterval(()=>{if(!document.hidden){refresh(false);if($('live').checked)loadFrame()}},1500);
 </script></body></html>
